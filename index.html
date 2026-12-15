@@ -205,4 +205,521 @@
             border: 1px solid #cbd5e1;
             border-radius: 8px;
             font-size: 16px;
-            font
+            font-weight: 700;
+            color: #334155;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+            cursor: pointer;
+        }
+        .floating-zoom button:active { background: #e2e8f0; }
+
+        /* 좌측 하단 속도계 (km/h) */
+        #speed-widget {
+            position: absolute;
+            bottom: 16px;
+            left: 14px;
+            z-index: 1500;
+            background: rgba(15, 23, 42, 0.88);
+            color: #ffffff;
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            border-radius: 14px;
+            padding: 8px 14px;
+            min-width: 68px;
+            text-align: center;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+            backdrop-filter: blur(4px);
+            transition: background-color 0.2s, border-color 0.2s;
+        }
+        #speed-widget.overspeed {
+            background: rgba(220, 38, 38, 0.95);
+            border-color: #fecaca;
+            animation: pulseWarn 1s infinite;
+        }
+        @keyframes pulseWarn {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.04); }
+        }
+        #speed-value {
+            font-size: 26px;
+            font-weight: 900;
+            line-height: 1.05;
+            letter-spacing: -0.5px;
+        }
+        #speed-unit {
+            font-size: 11px;
+            font-weight: 500;
+            color: #cbd5e1;
+            margin-top: 2px;
+        }
+        #speed-widget.overspeed #speed-unit { color: #fee2e2; font-weight: 700; }
+
+        /* 우측 하단 추적 상태 뱃지 */
+        #nav-status-pill {
+            position: absolute;
+            bottom: 16px;
+            right: 14px;
+            z-index: 1500;
+            background: rgba(255, 255, 255, 0.92);
+            color: #334155;
+            border: 1px solid #cbd5e1;
+            border-radius: 20px;
+            padding: 6px 12px;
+            font-size: 11px;
+            font-weight: 700;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        /* 5. 스마트폰 가로모드(Landscape) 최적화 */
+        @media (orientation: landscape) and (max-height: 550px) {
+            #top-header {
+                padding: 5px 10px;
+            }
+            .title-area h1 {
+                font-size: 13px;
+            }
+            .btn-mini {
+                padding: 3px 7px;
+                font-size: 10px;
+            }
+            #safety-notice {
+                padding: 4px 12px;
+                font-size: 10.5px;
+                display: flex;
+                align-items: center;
+                gap: 10px;
+            }
+            #safety-notice br { display: none; }
+            #speed-widget {
+                bottom: 10px;
+                left: 10px;
+                padding: 5px 10px;
+                min-width: 56px;
+            }
+            #speed-value { font-size: 20px; }
+            #nav-status-pill {
+                bottom: 10px;
+                right: 10px;
+                padding: 4px 10px;
+                font-size: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="top-header">
+        <div class="title-area">
+            <i class="fa-solid fa-truck-fast"></i>
+            <h1>사내 길 안내</h1>
+        </div>
+        <div class="control-area">
+            <button id="btn-my-loc" onclick="activateNavigationMode()" class="btn-mini btn-loc" title="내 위치">
+                <i class="fa-solid fa-location-arrow"></i> 내 위치
+            </button>
+            <button id="btn-logistics" onclick="loadRoute('logistics.kmz', this)" class="btn-mini btn-dest">물류팀</button>
+            <button id="btn-bpa" onclick="loadRoute('bpa.kml', this)" class="btn-mini btn-dest">여수 BPA</button>
+            <button id="btn-pc" onclick="loadRoute('pc.kmz', this)" class="btn-mini btn-dest">여수 PC</button>
+            <button id="btn-ds-main" onclick="loadRoute('D_main_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(정문)</button>
+            <button id="btn-ds-south" onclick="loadRoute('D_south_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(남문)</button>
+        </div>
+    </div>
+
+    <div id="safety-notice">
+        <strong>⚠️ 단지 내 운행 안전 수칙:</strong>
+        <span>전 구간 <strong>시속 20km 이하</strong> 서행 준수 / 파란 화살표(내 위치)가 경로를 벗어나지 않게 주의하세요.</span>
+    </div>
+
+    <div id="map-viewport">
+        <div id="map-rotator">
+            <div id="map"></div>
+        </div>
+
+        <!-- 회전 영향 받지 않는 화면 고정 컨트롤 -->
+        <div class="floating-zoom">
+            <button onclick="map.zoomIn()" aria-label="확대">+</button>
+            <button onclick="map.zoomOut()" aria-label="축소">−</button>
+        </div>
+
+        <div id="speed-widget">
+            <div id="speed-value">0</div>
+            <div id="speed-unit">km/h</div>
+        </div>
+
+        <div id="nav-status-pill" onclick="activateNavigationMode()">
+            <i class="fa-solid fa-compass" style="color:#0284c7;"></i>
+            <span id="nav-status-text">전체 경로 보기</span>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-kmz@latest/dist/leaflet-kmz.js"></script>
+    
+    <script>
+        var map = L.map('map', {
+            zoomControl: false,
+            attributionControl: false
+        }).setView([34.839686, 127.679494], 16);
+
+        L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+            maxZoom: 20
+        }).addTo(map);
+
+        var currentKmzLayer = null;
+        var userLatLng = null;
+        var prevLatLng = null;
+        var gpsMarker = null;
+        var gpsAccuracyCircle = null;
+
+        // 내비게이션 상태 변수
+        var isNavMode = false;       // 내 위치 추적 + 진행방향 위쪽 고정 모드
+        var currentHeading = 0;      // 0 ~ 360도 (북쪽=0)
+        var currentMapRotation = 0;  // 지도 회전각
+        var currentSpeedKmh = 0;     // km/h
+        var compassListenerAdded = false;
+
+        // 두 좌표 간 방위각 계산 (도 단위)
+        function calculateBearing(lat1, lon1, lat2, lon2) {
+            var toRad = Math.PI / 180;
+            var toDeg = 180 / Math.PI;
+            var dLon = (lon2 - lon1) * toRad;
+            var y = Math.sin(dLon) * Math.cos(lat2 * toRad);
+            var x = Math.cos(lat1 * toRad) * Math.sin(lat2 * toRad) -
+                    Math.sin(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.cos(dLon);
+            var brng = Math.atan2(y, x) * toDeg;
+            return (brng + 360) % 360;
+        }
+
+        // 각도 최단 경로 보간 (359도 -> 1도 넘어갈 때 360도 역회전 방지)
+        function normalizeRotation(targetAngle, currentAngle) {
+            var diff = ((targetAngle - currentAngle + 540) % 360) - 180;
+            return currentAngle + diff;
+        }
+
+        // 화면 회전 및 라벨 역회전 반영
+        function applyMapRotation(angleDeg) {
+            currentMapRotation = normalizeRotation(angleDeg, currentMapRotation);
+            var rotator = document.getElementById('map-rotator');
+            if (rotator) {
+                rotator.style.transform = 'translate(-50%, -50%) rotate(' + currentMapRotation + 'deg)';
+            }
+
+            // 지도 위의 마커 배지와 텍스트 라벨이 항상 정방향으로 읽히도록 역회전
+            var counterAngle = -currentMapRotation;
+            document.querySelectorAll('.custom-badge-icon').forEach(function(el) {
+                el.style.transform = 'rotate(' + counterAngle + 'deg)';
+            });
+            document.querySelectorAll('.leaflet-tooltip.always-on-label').forEach(function(el) {
+                var baseTransform = el.style.transform.replace(/\s*rotate\([^)]*\)/g, '');
+                el.style.transform = baseTransform + ' rotate(' + counterAngle + 'deg)';
+            });
+        }
+
+        // 내 위치 마커 내부 화살표 방향 업데이트
+        function updatePuckArrow(headingDeg) {
+            var puckRotator = document.getElementById('nav-puck-rotator');
+            if (puckRotator) {
+                puckRotator.style.transform = 'rotate(' + headingDeg + 'deg)';
+            }
+        }
+
+        // 내 위치를 화면의 '아래쪽 중앙'에 배치하는 중심 좌표 계산
+        function focusUserAtBottomCenter(latlng, zoomLevel) {
+            var z = zoomLevel || map.getZoom();
+            var viewport = document.getElementById('map-viewport');
+            var viewHeight = viewport ? viewport.clientHeight : window.innerHeight;
+
+            // 화면 세로 높이의 약 28% 만큼 위쪽(진행 방향 앞쪽)을 지도 중심으로 잡으면
+            // 내 위치 마커가 화면 아래쪽 중앙(하단에서 약 22% 위치)에 위치함
+            var forwardOffsetPx = viewHeight * 0.28;
+            var headingRad = (currentHeading * Math.PI) / 180;
+
+            var userPoint = map.project(latlng, z);
+            // 지도 픽셀 좌표계(X: 동쪽+, Y: 남쪽+)에서 진행 방향(heading)으로 앞선 지점 계산
+            var targetPoint = L.point(
+                userPoint.x + Math.sin(headingRad) * forwardOffsetPx,
+                userPoint.y - Math.cos(headingRad) * forwardOffsetPx
+            );
+            var targetLatLng = map.unproject(targetPoint, z);
+
+            map.setView(targetLatLng, z, { animate: true, duration: 0.25 });
+        }
+
+        // 내비게이션 화면 갱신 (회전 + 하단 중앙 고정)
+        function updateNavigationCamera(zoomLevel) {
+            if (!isNavMode || !userLatLng) return;
+            // 진행 방향(currentHeading)이 화면 위쪽(0도)을 향하도록 지도를 -currentHeading 만큼 회전
+            applyMapRotation(-currentHeading);
+            focusUserAtBottomCenter(userLatLng, zoomLevel);
+        }
+
+        // [내 위치] 버튼 클릭 시 내비게이션 모드 활성화
+        function activateNavigationMode() {
+            requestCompassPermission();
+            isNavMode = true;
+
+            var btn = document.getElementById('btn-my-loc');
+            if (btn) btn.classList.add('nav-active');
+            document.getElementById('nav-status-text').innerText = '내비 추적 중 (진행방향 위)';
+
+            if (userLatLng) {
+                var targetZoom = map.getZoom() < 17 ? 18 : map.getZoom();
+                updateNavigationCamera(targetZoom);
+            } else {
+                alert("GPS 위치 정보를 수신 중입니다. 잠시만 기다려 주세요.");
+            }
+        }
+
+        // 사용자가 지도를 손으로 직접 드래그하면 추적 모드 일시 해제 (다른 곳 검색/탐색 가능)
+        map.on('dragstart', function() {
+            if (isNavMode) {
+                isNavMode = false;
+                var btn = document.getElementById('btn-my-loc');
+                if (btn) btn.classList.remove('nav-active');
+                document.getElementById('nav-status-text').innerText = '자유 탐색 (내 위치 누르면 복귀)';
+            }
+        });
+
+        // 스마트폰 나침반 센서 연결 (iOS 및 Android 대응)
+        function startCompassListener() {
+            if (compassListenerAdded) return;
+            compassListenerAdded = true;
+
+            var handler = function(e) {
+                // 주행 중(시속 3km/h 이상)에는 GPS 이동 방향을 우선 사용하고, 정지/저속 시 나침반 사용
+                if (currentSpeedKmh >= 3) return;
+
+                var compassHeading = null;
+                if (typeof e.webkitCompassHeading === 'number') {
+                    // iOS Safari (진북 기준 시계방향)
+                    compassHeading = e.webkitCompassHeading;
+                } else if (e.alpha !== null) {
+                    // Android Chrome 등 (화면 방향 보정 포함)
+                    var screenAngle = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+                    compassHeading = (360 - e.alpha + screenAngle) % 360;
+                }
+
+                if (compassHeading !== null && !isNaN(compassHeading)) {
+                    currentHeading = (compassHeading + 360) % 360;
+                    updatePuckArrow(currentHeading);
+                    if (isNavMode) {
+                        updateNavigationCamera();
+                    }
+                }
+            };
+
+            if ('ondeviceorientationabsolute' in window) {
+                window.addEventListener('deviceorientationabsolute', handler, true);
+            } else {
+                window.addEventListener('deviceorientation', handler, true);
+            }
+        }
+
+        function requestCompassPermission() {
+            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                DeviceOrientationEvent.requestPermission()
+                    .then(function(state) {
+                        if (state === 'granted') {
+                            startCompassListener();
+                        }
+                    })
+                    .catch(console.error);
+            } else {
+                startCompassListener();
+            }
+        }
+
+        // 화면 회전(가로모드 전환) 시 내 위치 하단 중앙 비율 즉시 재정렬
+        window.addEventListener('resize', function() {
+            map.invalidateSize();
+            if (isNavMode && userLatLng) {
+                setTimeout(function() {
+                    updateNavigationCamera();
+                }, 150);
+            }
+        });
+
+        // My Maps 스타일 배지 아이콘 생성기
+        function createStyledIcon(labelText) {
+            var bg = '#0284c7';
+            var iconClass = 'fa-solid fa-location-dot';
+
+            if (labelText.indexOf('물류') !== -1 || labelText.indexOf('도착') !== -1) {
+                bg = '#eab308';
+                iconClass = 'fa-solid fa-flag';
+            } else if (labelText.indexOf('미래기술관') !== -1 || labelText.indexOf('사무실') !== -1 || labelText.indexOf('본관') !== -1) {
+                bg = '#111827';
+                iconClass = 'fa-solid fa-building';
+            } else if (labelText.indexOf('EVA') !== -1 || labelText.indexOf('PO') !== -1 || labelText.indexOf('공장') !== -1) {
+                bg = '#9ca3af';
+                iconClass = 'fa-solid fa-industry';
+            } else if (labelText.indexOf('HPM') !== -1 || labelText.indexOf('창고') !== -1) {
+                bg = '#0284c7';
+                iconClass = 'fa-solid fa-location-dot';
+            }
+
+            return L.divIcon({
+                className: '',
+                html: '<div class="custom-badge-icon" style="background-color:' + bg + ';"><i class="' + iconClass + '"></i></div>',
+                iconSize: [28, 28],
+                iconAnchor: [14, 14],
+                tooltipAnchor: [0, 14]
+            });
+        }
+
+        // 경로 로드 (경로 선택 시 전체 경로가 보이도록 북쪽 기준으로 초기화)
+        function loadRoute(fileName, btnElement) {
+            var buttons = document.querySelectorAll('.btn-dest');
+            buttons.forEach(function(b) { b.classList.remove('active'); });
+            if (btnElement) btnElement.classList.add('active');
+
+            // 경로 전체 조망을 위해 회전 초기화
+            isNavMode = false;
+            var locBtn = document.getElementById('btn-my-loc');
+            if (locBtn) locBtn.classList.remove('nav-active');
+            document.getElementById('nav-status-text').innerText = '전체 경로 보기';
+            applyMapRotation(0);
+
+            if (currentKmzLayer) {
+                map.removeLayer(currentKmzLayer);
+            }
+
+            currentKmzLayer = L.kmzLayer().addTo(map);
+            currentKmzLayer.on('load', function(e) {
+                var bounds = e.layer.getBounds();
+                if (bounds && bounds.isValid()) {
+                    // 회전 컨테이너가 크므로 실제 뷰포트 크기에 맞춰 여유 패딩 적용
+                    map.fitBounds(bounds, { padding: [120, 120] });
+                }
+
+                function parseLayersRecursively(layer) {
+                    if (typeof layer.eachLayer === 'function') {
+                        layer.eachLayer(parseLayersRecursively);
+                    } else if (layer instanceof L.Marker || (typeof layer.getLatLng === 'function' && !layer.getBounds)) {
+                        try {
+                            var labelText = '';
+                            if (layer.feature && layer.feature.properties && layer.feature.properties.name) {
+                                labelText = layer.feature.properties.name;
+                            } else if (layer.options && layer.options.title) {
+                                labelText = layer.options.title;
+                            }
+
+                            if (labelText) {
+                                var hasEmbeddedIcon = layer.options && layer.options.icon && layer.options.icon.options &&
+                                    layer.options.icon.options.iconUrl && layer.options.icon.options.iconUrl.indexOf('data:image') === 0;
+                                if (!hasEmbeddedIcon && typeof layer.setIcon === 'function') {
+                                    layer.setIcon(createStyledIcon(labelText));
+                                }
+
+                                layer.bindTooltip(labelText, {
+                                    permanent: true,
+                                    direction: 'bottom',
+                                    className: 'always-on-label',
+                                    offset: [0, 6]
+                                }).openTooltip();
+                            }
+                        } catch (err) {
+                            console.error("마커 이름표 처리 중 오류:", err);
+                        }
+                    }
+                }
+                parseLayersRecursively(e.layer);
+            });
+            
+            currentKmzLayer.load(fileName);
+        }
+
+        // GPS 실시간 위치, 속도(km/h), 이동 방위각 추적
+        map.locate({ setView: false, watch: true, enableHighAccuracy: true, maximumAge: 1000 });
+
+        map.on('locationfound', function(e) {
+            userLatLng = e.latlng;
+
+            // 1. 속도 계산 (m/s -> km/h)
+            if (typeof e.speed === 'number' && !isNaN(e.speed) && e.speed >= 0) {
+                currentSpeedKmh = Math.round(e.speed * 3.6);
+            } else {
+                currentSpeedKmh = 0;
+            }
+            // GPS 미세 오차(1km/h 이하 떨림)는 0으로 보정
+            if (currentSpeedKmh <= 1) currentSpeedKmh = 0;
+
+            var speedValEl = document.getElementById('speed-value');
+            var speedWidgetEl = document.getElementById('speed-widget');
+            speedValEl.innerText = currentSpeedKmh;
+
+            // 20km/h 초과 시 경고 표시
+            if (currentSpeedKmh > 20) {
+                speedWidgetEl.classList.add('overspeed');
+            } else {
+                speedWidgetEl.classList.remove('overspeed');
+            }
+
+            // 2. 이동 경로 기반 방향 계산 (주행 중일 때 GPS heading 또는 이전 좌표와의 각도 사용)
+            if (currentSpeedKmh >= 3) {
+                if (typeof e.heading === 'number' && !isNaN(e.heading)) {
+                    currentHeading = e.heading;
+                } else if (prevLatLng) {
+                    var movedDist = map.distance(prevLatLng, e.latlng);
+                    if (movedDist > 2) { // 2m 이상 이동 시 방위각 갱신
+                        currentHeading = calculateBearing(prevLatLng.lat, prevLatLng.lng, e.latlng.lat, e.latlng.lng);
+                    }
+                }
+            }
+            prevLatLng = e.latlng;
+
+            // 3. 내 위치 화살표 마커 생성 및 위치/방향 갱신
+            if (!gpsMarker) {
+                gpsAccuracyCircle = L.circle(e.latlng, {
+                    radius: Math.min(e.accuracy / 2, 30),
+                    color: '#2563eb',
+                    fillColor: '#3b82f6',
+                    fillOpacity: 0.12,
+                    weight: 1
+                }).addTo(map);
+
+                var puckIcon = L.divIcon({
+                    className: '',
+                    html: '<div class="nav-puck-wrapper">' +
+                            '<div id="nav-puck-rotator" class="nav-puck-rotator" style="transform: rotate(' + currentHeading + 'deg);">' +
+                              '<div class="nav-cone"></div>' +
+                              '<div class="nav-arrow-circle"><i class="fa-solid fa-location-arrow" style="transform: rotate(-45deg);"></i></div>' +
+                            '</div>' +
+                          '</div>',
+                    iconSize: [64, 64],
+                    iconAnchor: [32, 32]
+                });
+
+                gpsMarker = L.marker(e.latlng, { icon: puckIcon, zIndexOffset: 1000 }).addTo(map);
+            } else {
+                gpsMarker.setLatLng(e.latlng);
+                gpsAccuracyCircle.setLatLng(e.latlng);
+                gpsAccuracyCircle.setRadius(Math.min(e.accuracy / 2, 30));
+                updatePuckArrow(currentHeading);
+            }
+
+            // 4. 내비게이션 추적 모드 활성 상태면 화면 하단 중앙 + 진행방향 위쪽 유지
+            if (isNavMode) {
+                updateNavigationCamera();
+            }
+        });
+
+        map.on('locationerror', function() {
+            console.log("GPS 신호 대기 중...");
+        });
+
+        // 안드로이드 등 별도 권한 팝업이 필요 없는 기기는 페이지 로드 시 나침반 자동 연결
+        startCompassListener();
+
+        window.onload = function() {
+            setTimeout(function() {
+                var initialBtn = document.getElementById('btn-logistics');
+                if (initialBtn) {
+                    loadRoute('logistics.kmz', initialBtn);
+                }
+            }, 500);
+        };
+    </script>
+</body>
+</html>
