@@ -290,6 +290,7 @@
             display: flex;
             align-items: center;
             gap: 5px;
+            cursor: pointer;
         }
 
         /* 4. 스마트폰 가로모드(Landscape) 최적화 */
@@ -338,7 +339,7 @@
                 <i class="fa-solid fa-location-arrow"></i> 내 위치
             </button>
             <button id="btn-logistics" onclick="loadRoute('logistics.kmz', this)" class="btn-mini btn-dest">물류팀</button>
-            <button id="btn-bpa" onclick="loadRoute('bpa.kml', this)" class="btn-mini btn-dest">여수 BPA</button>
+            <button id="btn-bpa" onclick="loadRoute('bpa.kmz', this)" class="btn-mini btn-dest">여수 BPA</button>
             <button id="btn-pc" onclick="loadRoute('pc.kmz', this)" class="btn-mini btn-dest">여수 PC</button>
             <button id="btn-ds-main" onclick="loadRoute('D_main_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(정문)</button>
             <button id="btn-ds-south" onclick="loadRoute('D_south_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(남문)</button>
@@ -370,7 +371,7 @@
             <div id="speed-unit">km/h</div>
         </div>
 
-        <div id="nav-status-pill" onclick="activateNavigationMode()">
+        <div id="nav-status-pill" onclick="toggleOverviewOrNav()">
             <i class="fa-solid fa-compass" style="color:#0284c7;"></i>
             <span id="nav-status-text">전체 경로 보기</span>
         </div>
@@ -480,13 +481,33 @@
 
             var btn = document.getElementById('btn-my-loc');
             if (btn) btn.classList.add('nav-active');
-            document.getElementById('nav-status-text').innerText = '내비 추적 중 (진행방향 위)';
+            document.getElementById('nav-status-text').innerText = '내비 추적 중 (누르면 전체보기)';
 
             if (userLatLng) {
                 var targetZoom = map.getZoom() < 17 ? 18 : map.getZoom();
                 updateNavigationCamera(targetZoom);
             } else {
                 alert("GPS 위치 정보를 수신 중입니다. 잠시만 기다려 주세요.");
+            }
+        }
+
+        // 우측 하단 배지 클릭 시 전체 경로 보기 <-> 내비 추적 모드 전환
+        function toggleOverviewOrNav() {
+            if (isNavMode) {
+                isNavMode = false;
+                var btn = document.getElementById('btn-my-loc');
+                if (btn) btn.classList.remove('nav-active');
+                document.getElementById('nav-status-text').innerText = '전체 경로 보기';
+                applyMapRotation(0);
+
+                if (currentKmzLayer) {
+                    var bounds = currentKmzLayer.getBounds();
+                    if (bounds && bounds.isValid()) {
+                        map.fitBounds(bounds, { padding: [120, 120] });
+                    }
+                }
+            } else {
+                activateNavigationMode();
             }
         }
 
@@ -584,17 +605,18 @@
             });
         }
 
-        // 경로 로드
+        // 경로 로드 (내비게이션 모드 활성 상태면 내비 화면 유지, 아니면 전체 경로 표시)
         function loadRoute(fileName, btnElement) {
             var buttons = document.querySelectorAll('.btn-dest');
             buttons.forEach(function(b) { b.classList.remove('active'); });
             if (btnElement) btnElement.classList.add('active');
 
-            isNavMode = false;
-            var locBtn = document.getElementById('btn-my-loc');
-            if (locBtn) locBtn.classList.remove('nav-active');
-            document.getElementById('nav-status-text').innerText = '전체 경로 보기';
-            applyMapRotation(0);
+            if (!isNavMode) {
+                var locBtn = document.getElementById('btn-my-loc');
+                if (locBtn) locBtn.classList.remove('nav-active');
+                document.getElementById('nav-status-text').innerText = '전체 경로 보기';
+                applyMapRotation(0);
+            }
 
             if (currentKmzLayer) {
                 map.removeLayer(currentKmzLayer);
@@ -602,9 +624,16 @@
 
             currentKmzLayer = L.kmzLayer().addTo(map);
             currentKmzLayer.on('load', function(e) {
-                var bounds = e.layer.getBounds();
-                if (bounds && bounds.isValid()) {
-                    map.fitBounds(bounds, { padding: [120, 120] });
+                if (isNavMode && userLatLng) {
+                    // 내비게이션 활성 상태: 경로만 교체하고 내 위치(하단 중앙) + 진행방향 위쪽 유지
+                    var targetZoom = map.getZoom() < 17 ? 18 : map.getZoom();
+                    updateNavigationCamera(targetZoom);
+                } else {
+                    // 일반 상태: 전체 경로가 보이도록 fitBounds
+                    var bounds = e.layer.getBounds();
+                    if (bounds && bounds.isValid()) {
+                        map.fitBounds(bounds, { padding: [120, 120] });
+                    }
                 }
 
                 function parseLayersRecursively(layer) {
@@ -639,6 +668,11 @@
                     }
                 }
                 parseLayersRecursively(e.layer);
+
+                // 내비게이션 회전 상태일 때 새로 추가된 마커/라벨도 즉시 정방향으로 역회전 보정
+                if (isNavMode) {
+                    applyMapRotation(-currentHeading);
+                }
             });
             
             currentKmzLayer.load(fileName);
