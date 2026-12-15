@@ -2,6 +2,46 @@
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
     <name>제목없는 레이어</name>
+    <Style id="icon-1644-0288D1-nodesc-normal">
+      <IconStyle>
+        <color>ffd18802</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>0</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="icon-1644-0288D1-nodesc-highlight">
+      <IconStyle>
+        <color>ffd18802</color>
+        <scale>1</scale>
+        <Icon>
+          <href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href>
+        </Icon>
+      </IconStyle>
+      <LabelStyle>
+        <scale>1</scale>
+      </LabelStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="icon-1644-0288D1-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#icon-1644-0288D1-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#icon-1644-0288D1-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
     <Style id="icon-1899-0288D1-nodesc-normal">
       <IconStyle>
         <color>ffd18802</color>
@@ -44,65 +84,120 @@
         <styleUrl>#icon-1899-0288D1-nodesc-highlight</styleUrl>
       </Pair>
     </StyleMap>
-    <Style id="line-0288D1-1200-nodesc-normal">
+    <Style id="line-0288D1-16019-nodesc-normal">
       <LineStyle>
         <color>ffd18802</color>
-        <width>1.2</width>
+        <width>16.019</width>
       </LineStyle>
       <BalloonStyle>
         <text><![CDATA[<h3>$[name]</h3>]]></text>
       </BalloonStyle>
     </Style>
-    <Style id="line-0288D1-1200-nodesc-highlight">
+    <Style id="line-0288D1-16019-nodesc-highlight">
       <LineStyle>
         <color>ffd18802</color>
-        <width>1.8</width>
+        <width>24.0285</width>
       </LineStyle>
       <BalloonStyle>
         <text><![CDATA[<h3>$[name]</h3>]]></text>
       </BalloonStyle>
     </Style>
-    <StyleMap id="line-0288D1-1200-nodesc">
+    <StyleMap id="line-0288D1-16019-nodesc">
       <Pair>
         <key>normal</key>
-        <styleUrl>#line-0288D1-1200-nodesc-normal</styleUrl>
+        <styleUrl>#line-0288D1-16019-nodesc-normal</styleUrl>
       </Pair>
       <Pair>
         <key>highlight</key>
-        <styleUrl>#line-0288D1-1200-nodesc-highlight</styleUrl>
+        <styleUrl>#line-0288D1-16019-nodesc-highlight</styleUrl>
+      </Pair>
+    </StyleMap>
+    <Style id="line-0288D1-17559-nodesc-normal">
+      <LineStyle>
+        <color>ffd18802</color>
+        <width>17.559</width>
+      </LineStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <Style id="line-0288D1-17559-nodesc-highlight">
+      <LineStyle>
+        <color>ffd18802</color>
+        <width>26.3385</width>
+      </LineStyle>
+      <BalloonStyle>
+        <text><![CDATA[<h3>$[name]</h3>]]></text>
+      </BalloonStyle>
+    </Style>
+    <StyleMap id="line-0288D1-17559-nodesc">
+      <Pair>
+        <key>normal</key>
+        <styleUrl>#line-0288D1-17559-nodesc-normal</styleUrl>
+      </Pair>
+      <Pair>
+        <key>highlight</key>
+        <styleUrl>#line-0288D1-17559-nodesc-highlight</styleUrl>
       </Pair>
     </StyleMap>
     <Placemark>
       <name>선 1</name>
-      <styleUrl>#line-0288D1-1200-nodesc</styleUrl>
+      <styleUrl>#line-0288D1-17559-nodesc</styleUrl>
       <LineString>
         <tessellate>1</tessellate>
         <coordinates>
           126.3794157,36.9975916,0
-          126.3791677,36.9984446,0
+          126.3791624,36.9985046,0
           126.3824484,36.998993,0
         </coordinates>
       </LineString>
     </Placemark>
     <Placemark>
       <name>선 2</name>
-      <styleUrl>#line-0288D1-1200-nodesc</styleUrl>
+      <styleUrl>#line-0288D1-16019-nodesc</styleUrl>
       <LineString>
         <tessellate>1</tessellate>
         <coordinates>
-          126.3824484,36.998993,0
-          126.3825056,36.9985665,0
-          126.384165,36.9988711,0
-          126.3838598,36.9999374,0
+          126.3825235,36.9990144,0
+          126.3826182,36.9986779,0
+          126.3840523,36.9988926,0
+          126.3838062,36.9999117,0
         </coordinates>
       </LineString>
     </Placemark>
     <Placemark>
       <name>물류팀</name>
-      <styleUrl>#icon-1899-0288D1-nodesc</styleUrl>
+      <styleUrl>#icon-1644-0288D1-nodesc</styleUrl>
       <Point>
         <coordinates>
           126.3838598,36.9999374,0
+        </coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>EVA 창고</name>
+      <styleUrl>#icon-1899-0288D1-nodesc</styleUrl>
+      <Point>
+        <coordinates>
+          126.3802835,36.9989544,0
+        </coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>PO창고</name>
+      <styleUrl>#icon-1899-0288D1-nodesc</styleUrl>
+      <Point>
+        <coordinates>
+          126.3832209,36.9990401,0
+        </coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>HPM 창고</name>
+      <styleUrl>#icon-1899-0288D1-nodesc</styleUrl>
+      <Point>
+        <coordinates>
+          126.3843699,36.9997618,0
         </coordinates>
       </Point>
     </Placemark>
