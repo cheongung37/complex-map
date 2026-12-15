@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>사내 길 안내 시스템</title>
     
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     
@@ -14,8 +14,9 @@
             padding: 0;
             margin: 0;
             height: 100dvh;
+            width: 100vw;
             font-family: 'Noto Sans KR', sans-serif;
-            background-color: #f4f7f9;
+            background-color: #1e293b;
             overflow: hidden;
             display: flex;
             flex-direction: column;
@@ -24,12 +25,12 @@
         /* 1. 상단 앱 헤더 */
         #top-header {
             background-color: #fff;
-            padding: 10px 12px;
+            padding: 8px 12px;
             display: flex;
             justify-content: space-between;
             align-items: center;
             gap: 8px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
             position: relative;
             z-index: 2000;
             flex-shrink: 0;
@@ -51,7 +52,7 @@
         }
 
         .btn-mini {
-            padding: 4px 8px;
+            padding: 5px 8px;
             border: none;
             border-radius: 6px;
             font-size: 11px;
@@ -65,8 +66,8 @@
             white-space: nowrap;
         }
 
-        .btn-loc { background-color: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
-        .btn-loc:active { background-color: #e2e8f0; }
+        .btn-loc { background-color: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+        .btn-loc.nav-active { background-color: #0284c7; color: #fff; border-color: #0284c7; box-shadow: 0 2px 6px rgba(2, 132, 199, 0.4); }
 
         .btn-dest { background-color: #fff; color: #64748b; border: 1px solid #e2e8f0; }
         .btn-dest.active { background-color: #2563eb; color: #fff; border-color: #2563eb; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3); }
@@ -75,28 +76,44 @@
         #safety-notice {
             background-color: #fffbeb;
             border-left: 5px solid #f59e0b;
-            padding: 8px 15px;
+            padding: 6px 12px;
             margin: 0;
-            font-size: 12px;
+            font-size: 11px;
             color: #92400e;
-            line-height: 1.4;
+            line-height: 1.35;
             position: relative;
             z-index: 1900;
             flex-shrink: 0;
         }
 
-        /* 3. 지도 영역 */
-        #map {
+        /* 3. 지도 뷰포트 및 회전 래퍼 */
+        #map-viewport {
             flex: 1;
             width: 100%;
             position: relative;
-            z-index: 1;
-            background: #eee;
+            overflow: hidden;
+            background: #1e293b;
         }
 
-        .leaflet-top.leaflet-right { top: 10px !important; }
+        /* 회전 시 모서리가 잘리지 않도록 화면 대각선보다 크게 확장 */
+        #map-rotator {
+            position: absolute;
+            width: 170vmax;
+            height: 170vmax;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) rotate(0deg);
+            transform-origin: center center;
+            transition: transform 0.25s ease-out;
+        }
 
-        /* 마커 텍스트 항상 보이기 스타일 */
+        #map {
+            width: 100%;
+            height: 100%;
+            background: #1e293b;
+        }
+
+        /* 지도 회전 시 툴팁 글자가 거꾸로 뒤집히지 않도록 역회전 보정 */
         .always-on-label {
             background-color: rgba(255, 255, 255, 0.95);
             border: 1px solid #2563eb;
@@ -105,7 +122,7 @@
             color: #1e3a8a;
             font-size: 12px;
             padding: 3px 7px;
-            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            box-shadow: 0 2px 5px rgba(0,0,0,0.25);
             white-space: nowrap;
         }
         .leaflet-tooltip.always-on-label::before { display: none; }
@@ -122,184 +139,70 @@
             color: #ffffff;
             font-size: 13px;
             box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
-        }
-    </style>
-</head>
-<body>
-
-    <div id="top-header">
-        <div class="title-area">
-            <i class="fa-solid fa-truck-fast"></i>
-            <h1>사내 길 안내</h1>
-        </div>
-        <div class="control-area">
-            <button onclick="goToMyLocation()" class="btn-mini btn-loc" title="내 위치">
-                <i class="fa-solid fa-location-crosshairs"></i> 내 위치
-            </button>
-            <button id="btn-logistics" onclick="loadRoute('logistics.kmz', this)" class="btn-mini btn-dest">물류팀</button>
-            <button id="btn-bpa" onclick="loadRoute('bpa.kml', this)" class="btn-mini btn-dest">여수 BPA</button>
-            <button id="btn-pc" onclick="loadRoute('pc.kmz', this)" class="btn-mini btn-dest">여수 PC</button>
-            <button id="btn-ds-main" onclick="loadRoute('D_main_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(정문)</button>
-            <button id="btn-ds-south" onclick="loadRoute('D_south_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(남문)</button>
-        </div>
-    </div>
-
-    <div id="safety-notice">
-        <strong>⚠️ 단지 내 운행 안전 수칙</strong><br>
-        - 전 구간 <strong>시속 20km 이하</strong> 서행 준수<br>
-        - 파란 점(내 위치)이 경로를 벗어나지 않게 주의하세요.
-    </div>
-
-    <div id="map"></div>
-
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="https://unpkg.com/leaflet-kmz@latest/dist/leaflet-kmz.js"></script>
-    
-    <script>
-        var map = L.map('map', { zoomControl: false }).setView([34.839686, 127.679494], 16);
-        L.control.zoom({ position: 'topright' }).addTo(map);
-
-        L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
-            maxZoom: 20,
-            attribution: '© Google Maps'
-        }).addTo(map);
-
-        var currentKmzLayer = null;
-        var userLatLng = null;
-        var gpsMarker = null;
-        var gpsAccuracyCircle = null;
-
-        // 마커 이름/스타일에 맞춘 My Maps 스타일 배지 아이콘 생성기
-        function createStyledIcon(labelText) {
-            var bg = '#0284c7'; // 기본 파란색
-            var iconClass = 'fa-solid fa-location-dot';
-
-            if (labelText.indexOf('물류') !== -1 || labelText.indexOf('도착') !== -1) {
-                bg = '#eab308'; // 노란색 원형 + 깃발
-                iconClass = 'fa-solid fa-flag';
-            } else if (labelText.indexOf('미래기술관') !== -1 || labelText.indexOf('사무실') !== -1 || labelText.indexOf('본관') !== -1) {
-                bg = '#111827'; // 검은색 원형 + 빌딩
-                iconClass = 'fa-solid fa-building';
-            } else if (labelText.indexOf('EVA') !== -1 || labelText.indexOf('PO') !== -1 || labelText.indexOf('공장') !== -1) {
-                bg = '#9ca3af'; // 회색 원형 + 공장
-                iconClass = 'fa-solid fa-industry';
-            } else if (labelText.indexOf('HPM') !== -1 || labelText.indexOf('창고') !== -1) {
-                bg = '#0284c7'; // 파란색 핀 스타일
-                iconClass = 'fa-solid fa-location-dot';
-            }
-
-            return L.divIcon({
-                className: '',
-                html: '<div class="custom-badge-icon" style="background-color:' + bg + ';"><i class="' + iconClass + '"></i></div>',
-                iconSize: [28, 28],
-                iconAnchor: [14, 14],
-                tooltipAnchor: [0, 14]
-            });
+            transition: transform 0.25s ease-out;
         }
 
-        function loadRoute(fileName, btnElement) {
-            var buttons = document.querySelectorAll('.btn-dest');
-            buttons.forEach(function(b) { b.classList.remove('active'); });
-            if (btnElement) {
-                btnElement.classList.add('active');
-            }
-
-            if (currentKmzLayer) {
-                map.removeLayer(currentKmzLayer);
-            }
-
-            currentKmzLayer = L.kmzLayer().addTo(map);
-            currentKmzLayer.on('load', function(e) {
-                var bounds = e.layer.getBounds();
-                if (bounds && bounds.isValid()) {
-                    map.fitBounds(bounds, { padding: [40, 40] });
-                }
-
-                function parseLayersRecursively(layer) {
-                    if (typeof layer.eachLayer === 'function') {
-                        layer.eachLayer(parseLayersRecursively);
-                    } else if (layer instanceof L.Marker || (typeof layer.getLatLng === 'function' && !layer.getBounds)) {
-                        try {
-                            var labelText = '';
-                            if (layer.feature && layer.feature.properties && layer.feature.properties.name) {
-                                labelText = layer.feature.properties.name;
-                            } else if (layer.options && layer.options.title) {
-                                labelText = layer.options.title;
-                            }
-
-                            if (labelText) {
-                                // KMZ 내장 이미지 아이콘이 없는 경우 커스텀 배지 아이콘 적용
-                                var hasEmbeddedIcon = layer.options && layer.options.icon && layer.options.icon.options &&
-                                    layer.options.icon.options.iconUrl && layer.options.icon.options.iconUrl.indexOf('data:image') === 0;
-                                if (!hasEmbeddedIcon && typeof layer.setIcon === 'function') {
-                                    layer.setIcon(createStyledIcon(labelText));
-                                }
-
-                                layer.bindTooltip(labelText, {
-                                    permanent: true,
-                                    direction: 'bottom',
-                                    className: 'always-on-label',
-                                    offset: [0, 6]
-                                }).openTooltip();
-                            }
-                        } catch (err) {
-                            console.error("마커 이름표 처리 중 오류 무시됨:", err);
-                        }
-                    }
-                }
-                parseLayersRecursively(e.layer);
-            });
-            
-            currentKmzLayer.load(fileName);
+        /* 내 위치 내비게이션 화살표 + 부채꼴 시야 마커 */
+        .nav-puck-wrapper {
+            position: relative;
+            width: 64px;
+            height: 64px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .nav-puck-rotator {
+            position: relative;
+            width: 64px;
+            height: 64px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.15s linear;
+        }
+        .nav-cone {
+            position: absolute;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 22px solid transparent;
+            border-right: 22px solid transparent;
+            border-top: 32px solid rgba(37, 99, 235, 0.35);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+        .nav-arrow-circle {
+            width: 26px;
+            height: 26px;
+            background-color: #2563eb;
+            border: 3px solid #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #ffffff;
+            font-size: 13px;
+            z-index: 2;
         }
 
-        function goToMyLocation() {
-            if (userLatLng) {
-                map.setView(userLatLng, 17);
-            } else {
-                alert("위치 정보를 수신 중입니다. 잠시만 기다려 주세요.");
-            }
+        /* 4. 화면 고정 UI (줌 버튼, 속도계, 내비 상태 표시) */
+        .floating-zoom {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            z-index: 1500;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
         }
-
-        map.locate({ setView: false, watch: true, enableHighAccuracy: true });
-
-        map.on('locationfound', function(e) {
-            userLatLng = e.latlng;
-            if (!gpsMarker) {
-                gpsAccuracyCircle = L.circle(e.latlng, {
-                    radius: e.accuracy / 2,
-                    color: '#2563eb',
-                    fillColor: '#3b82f6',
-                    fillOpacity: 0.15,
-                    weight: 1
-                }).addTo(map);
-
-                gpsMarker = L.circleMarker(e.latlng, {
-                    radius: 8,
-                    color: '#ffffff',
-                    weight: 3,
-                    fillColor: '#2563eb',
-                    fillOpacity: 1
-                }).addTo(map).bindPopup("기사님 현재 위치");
-            } else {
-                gpsMarker.setLatLng(e.latlng);
-                gpsAccuracyCircle.setLatLng(e.latlng);
-                gpsAccuracyCircle.setRadius(e.accuracy / 2);
-            }
-        });
-
-        map.on('locationerror', function() {
-            console.log("GPS 권한 대기 중...");
-        });
-
-        window.onload = function() {
-            setTimeout(function() {
-                var initialBtn = document.getElementById('btn-logistics');
-                if (initialBtn) {
-                    loadRoute('logistics.kmz', initialBtn);
-                }
-            }, 500);
-        };
-    </script>
-</body>
-</html>
+        .floating-zoom button {
+            width: 34px;
+            height: 34px;
+            background: rgba(255, 255, 255, 0.95);
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 16px;
+            font
