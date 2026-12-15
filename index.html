@@ -72,7 +72,7 @@
         .btn-dest { background-color: #fff; color: #64748b; border: 1px solid #e2e8f0; }
         .btn-dest.active { background-color: #2563eb; color: #fff; border-color: #2563eb; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3); }
 
-        /* 2. 안전 수칙 박스 */
+        /* 2. 안전 수칙 박스 ('단지 내...'와 '파란...' 좌측 라인 정렬) */
         #safety-notice {
             background-color: #fffbeb;
             border-left: 5px solid #f59e0b;
@@ -80,9 +80,16 @@
             margin: 0;
             font-size: 11px;
             color: #92400e;
-            line-height: 1.35;
+            line-height: 1.4;
             position: relative;
             z-index: 1900;
+            flex-shrink: 0;
+            display: flex;
+            align-items: flex-start;
+            gap: 4px;
+        }
+        #safety-notice .notice-prefix {
+            white-space: nowrap;
             flex-shrink: 0;
         }
 
@@ -286,9 +293,8 @@
             #safety-notice {
                 padding: 4px 12px;
                 font-size: 10.5px;
-                display: flex;
                 align-items: center;
-                gap: 10px;
+                gap: 6px;
             }
             #safety-notice br { display: none; }
             #speed-widget {
@@ -327,9 +333,11 @@
     </div>
 
     <div id="safety-notice">
-        <strong>⚠️ 단지 내 운행 안전 수칙:</strong>
-        <span>전 구간 <strong>시속 20km 이하</strong> 서행 준수 / <br> 
-        파란 화살표(내 위치)가 경로를 벗어나지 않게 주의하세요.</span>
+        <span class="notice-prefix">⚠️</span>
+        <div>
+            <strong>단지 내 운행 안전 수칙:</strong> 전 구간 <strong>시속 20km 이하</strong> 서행 준수<br>
+            파란 화살표(내 위치)가 경로를 벗어나지 않게 주의하세요.
+        </div>
     </div>
 
     <div id="map-viewport">
