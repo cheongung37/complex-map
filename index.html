@@ -13,7 +13,7 @@
         body, html {
             padding: 0;
             margin: 0;
-            height: 100dvh; /* 모바일 주소창 높이를 고려한 전체 화면 높이 */
+            height: 100dvh;
             font-family: 'Noto Sans KR', sans-serif;
             background-color: #f4f7f9;
             overflow: hidden;
@@ -90,7 +90,7 @@
             flex-shrink: 0;
         }
 
-        /* 3. 지도 영역 (상단 헤더/안전수칙 높이와 무관하게 남은 영역 100% 자동 채움) */
+        /* 3. 지도 영역 */
         #map {
             flex: 1;
             width: 100%;
@@ -249,11 +249,12 @@
             console.log("GPS 권한 대기 중...");
         });
 
+        // 기본 진입 시 '물류팀' 경로를 기본맵으로 로드
         window.onload = function() {
             setTimeout(function() {
-                var initialBtn = document.getElementById('btn-bpa');
+                var initialBtn = document.getElementById('btn-logistics');
                 if (initialBtn) {
-                    loadRoute('bpa.kml', initialBtn);
+                    loadRoute('logistics.kml', initialBtn);
                 }
             }, 500);
         };
