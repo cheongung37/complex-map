@@ -84,65 +84,37 @@
         <styleUrl>#icon-1899-0288D1-nodesc-highlight</styleUrl>
       </Pair>
     </StyleMap>
-    <Style id="line-0288D1-16019-nodesc-normal">
+    <Style id="line-0288D1-11205-nodesc-normal">
       <LineStyle>
         <color>ffd18802</color>
-        <width>16.019</width>
+        <width>11.205</width>
       </LineStyle>
       <BalloonStyle>
         <text><![CDATA[<h3>$[name]</h3>]]></text>
       </BalloonStyle>
     </Style>
-    <Style id="line-0288D1-16019-nodesc-highlight">
+    <Style id="line-0288D1-11205-nodesc-highlight">
       <LineStyle>
         <color>ffd18802</color>
-        <width>24.0285</width>
+        <width>16.8075</width>
       </LineStyle>
       <BalloonStyle>
         <text><![CDATA[<h3>$[name]</h3>]]></text>
       </BalloonStyle>
     </Style>
-    <StyleMap id="line-0288D1-16019-nodesc">
+    <StyleMap id="line-0288D1-11205-nodesc">
       <Pair>
         <key>normal</key>
-        <styleUrl>#line-0288D1-16019-nodesc-normal</styleUrl>
+        <styleUrl>#line-0288D1-11205-nodesc-normal</styleUrl>
       </Pair>
       <Pair>
         <key>highlight</key>
-        <styleUrl>#line-0288D1-16019-nodesc-highlight</styleUrl>
-      </Pair>
-    </StyleMap>
-    <Style id="line-0288D1-17559-nodesc-normal">
-      <LineStyle>
-        <color>ffd18802</color>
-        <width>17.559</width>
-      </LineStyle>
-      <BalloonStyle>
-        <text><![CDATA[<h3>$[name]</h3>]]></text>
-      </BalloonStyle>
-    </Style>
-    <Style id="line-0288D1-17559-nodesc-highlight">
-      <LineStyle>
-        <color>ffd18802</color>
-        <width>26.3385</width>
-      </LineStyle>
-      <BalloonStyle>
-        <text><![CDATA[<h3>$[name]</h3>]]></text>
-      </BalloonStyle>
-    </Style>
-    <StyleMap id="line-0288D1-17559-nodesc">
-      <Pair>
-        <key>normal</key>
-        <styleUrl>#line-0288D1-17559-nodesc-normal</styleUrl>
-      </Pair>
-      <Pair>
-        <key>highlight</key>
-        <styleUrl>#line-0288D1-17559-nodesc-highlight</styleUrl>
+        <styleUrl>#line-0288D1-11205-nodesc-highlight</styleUrl>
       </Pair>
     </StyleMap>
     <Placemark>
       <name>선 1</name>
-      <styleUrl>#line-0288D1-17559-nodesc</styleUrl>
+      <styleUrl>#line-0288D1-11205-nodesc</styleUrl>
       <LineString>
         <tessellate>1</tessellate>
         <coordinates>
@@ -154,7 +126,7 @@
     </Placemark>
     <Placemark>
       <name>선 2</name>
-      <styleUrl>#line-0288D1-16019-nodesc</styleUrl>
+      <styleUrl>#line-0288D1-11205-nodesc</styleUrl>
       <LineString>
         <tessellate>1</tessellate>
         <coordinates>
@@ -198,6 +170,15 @@
       <Point>
         <coordinates>
           126.3843699,36.9997618,0
+        </coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>미래기술관</name>
+      <styleUrl>#icon-1899-0288D1-nodesc</styleUrl>
+      <Point>
+        <coordinates>
+          126.3800238,36.9977258,0
         </coordinates>
       </Point>
     </Placemark>
