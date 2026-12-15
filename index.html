@@ -21,7 +21,7 @@
             flex-direction: column;
         }
         
-        /* 1. 상단 앱 헤더 (좌측 타이틀 + 우측 미니 버튼) */
+        /* 1. 상단 앱 헤더 */
         #top-header {
             background-color: #fff;
             padding: 10px 12px;
@@ -35,7 +35,6 @@
             flex-shrink: 0;
         }
 
-        /* 좌측 타이틀 영역 */
         .title-area {
             display: flex;
             align-items: center;
@@ -44,7 +43,6 @@
         .title-area i { color: #e11d48; font-size: 16px; margin-right: 6px; }
         .title-area h1 { margin: 0; font-size: 15px; color: #333; font-weight: 700; }
 
-        /* 우측 미니 버튼 영역 */
         .control-area {
             display: flex;
             flex-wrap: wrap;
@@ -52,7 +50,6 @@
             justify-content: flex-end;
         }
 
-        /* 미니 버튼 공통 스타일 */
         .btn-mini {
             padding: 4px 8px;
             border: none;
@@ -68,11 +65,9 @@
             white-space: nowrap;
         }
 
-        /* 미니 버튼 - 내 위치 */
         .btn-loc { background-color: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
         .btn-loc:active { background-color: #e2e8f0; }
 
-        /* 미니 버튼 - 목적지 */
         .btn-dest { background-color: #fff; color: #64748b; border: 1px solid #e2e8f0; }
         .btn-dest.active { background-color: #2563eb; color: #fff; border-color: #2563eb; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3); }
 
@@ -99,7 +94,6 @@
             background: #eee;
         }
 
-        /* 지도 확대/축소 버튼 위치 */
         .leaflet-top.leaflet-right { top: 10px !important; }
 
         /* 마커 텍스트 항상 보이기 스타일 */
@@ -110,11 +104,25 @@
             font-weight: 700;
             color: #1e3a8a;
             font-size: 12px;
-            padding: 4px 8px;
+            padding: 3px 7px;
             box-shadow: 0 2px 5px rgba(0,0,0,0.2);
             white-space: nowrap;
         }
         .leaflet-tooltip.always-on-label::before { display: none; }
+
+        /* My Maps 스타일 원형 커스텀 아이콘 */
+        .custom-badge-icon {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            border: 2px solid #ffffff;
+            color: #ffffff;
+            font-size: 13px;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+        }
     </style>
 </head>
 <body>
@@ -128,11 +136,11 @@
             <button onclick="goToMyLocation()" class="btn-mini btn-loc" title="내 위치">
                 <i class="fa-solid fa-location-crosshairs"></i> 내 위치
             </button>
+            <button id="btn-logistics" onclick="loadRoute('logistics.kmz', this)" class="btn-mini btn-dest">물류팀</button>
             <button id="btn-bpa" onclick="loadRoute('bpa.kml', this)" class="btn-mini btn-dest">여수 BPA</button>
             <button id="btn-pc" onclick="loadRoute('pc.kmz', this)" class="btn-mini btn-dest">여수 PC</button>
             <button id="btn-ds-main" onclick="loadRoute('D_main_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(정문)</button>
             <button id="btn-ds-south" onclick="loadRoute('D_south_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(남문)</button>
-            <button id="btn-logistics" onclick="loadRoute('logistics.kml', this)" class="btn-mini btn-dest">물류팀</button>
         </div>
     </div>
 
@@ -160,6 +168,34 @@
         var userLatLng = null;
         var gpsMarker = null;
         var gpsAccuracyCircle = null;
+
+        // 마커 이름/스타일에 맞춘 My Maps 스타일 배지 아이콘 생성기
+        function createStyledIcon(labelText) {
+            var bg = '#0284c7'; // 기본 파란색
+            var iconClass = 'fa-solid fa-location-dot';
+
+            if (labelText.indexOf('물류') !== -1 || labelText.indexOf('도착') !== -1) {
+                bg = '#eab308'; // 노란색 원형 + 깃발
+                iconClass = 'fa-solid fa-flag';
+            } else if (labelText.indexOf('미래기술관') !== -1 || labelText.indexOf('사무실') !== -1 || labelText.indexOf('본관') !== -1) {
+                bg = '#111827'; // 검은색 원형 + 빌딩
+                iconClass = 'fa-solid fa-building';
+            } else if (labelText.indexOf('EVA') !== -1 || labelText.indexOf('PO') !== -1 || labelText.indexOf('공장') !== -1) {
+                bg = '#9ca3af'; // 회색 원형 + 공장
+                iconClass = 'fa-solid fa-industry';
+            } else if (labelText.indexOf('HPM') !== -1 || labelText.indexOf('창고') !== -1) {
+                bg = '#0284c7'; // 파란색 핀 스타일
+                iconClass = 'fa-solid fa-location-dot';
+            }
+
+            return L.divIcon({
+                className: '',
+                html: '<div class="custom-badge-icon" style="background-color:' + bg + ';"><i class="' + iconClass + '"></i></div>',
+                iconSize: [28, 28],
+                iconAnchor: [14, 14],
+                tooltipAnchor: [0, 14]
+            });
+        }
 
         function loadRoute(fileName, btnElement) {
             var buttons = document.querySelectorAll('.btn-dest');
@@ -192,11 +228,18 @@
                             }
 
                             if (labelText) {
+                                // KMZ 내장 이미지 아이콘이 없는 경우 커스텀 배지 아이콘 적용
+                                var hasEmbeddedIcon = layer.options && layer.options.icon && layer.options.icon.options &&
+                                    layer.options.icon.options.iconUrl && layer.options.icon.options.iconUrl.indexOf('data:image') === 0;
+                                if (!hasEmbeddedIcon && typeof layer.setIcon === 'function') {
+                                    layer.setIcon(createStyledIcon(labelText));
+                                }
+
                                 layer.bindTooltip(labelText, {
                                     permanent: true,
                                     direction: 'bottom',
                                     className: 'always-on-label',
-                                    offset: [0, 5]
+                                    offset: [0, 6]
                                 }).openTooltip();
                             }
                         } catch (err) {
@@ -249,12 +292,11 @@
             console.log("GPS 권한 대기 중...");
         });
 
-        // 기본 진입 시 '물류팀' 경로를 기본맵으로 로드
         window.onload = function() {
             setTimeout(function() {
                 var initialBtn = document.getElementById('btn-logistics');
                 if (initialBtn) {
-                    loadRoute('logistics.kml', initialBtn);
+                    loadRoute('logistics.kmz', initialBtn);
                 }
             }, 500);
         };
