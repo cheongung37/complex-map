@@ -88,7 +88,7 @@
             left: 12px;
             z-index: 1500;
             width: fit-content;
-            max-width: calc(100% - 64px); /* 우측 줌 버튼 공간 확보 */
+            max-width: calc(100% - 64px);
             background-color: rgba(255, 251, 235, 0.92);
             border-left: 4px solid #f59e0b;
             border-radius: 8px;
@@ -102,7 +102,7 @@
             display: flex;
             align-items: flex-start;
             gap: 4px;
-            pointer-events: none; /* 박스 주변 터치/드래그 방해 최소화 */
+            pointer-events: none;
         }
         #safety-notice .notice-prefix {
             white-space: nowrap;
@@ -243,6 +243,12 @@
             backdrop-filter: blur(4px);
             transition: background-color 0.2s, border-color 0.2s;
         }
+        /* 20km/h 초과 ~ 35km/h 이하: 황색 주의 */
+        #speed-widget.caution {
+            background: rgba(217, 119, 6, 0.95);
+            border-color: #fde68a;
+        }
+        /* 35km/h 초과: 적색 경고 */
         #speed-widget.overspeed {
             background: rgba(220, 38, 38, 0.95);
             border-color: #fecaca;
@@ -264,6 +270,7 @@
             color: #cbd5e1;
             margin-top: 2px;
         }
+        #speed-widget.caution #speed-unit { color: #fef3c7; font-weight: 700; }
         #speed-widget.overspeed #speed-unit { color: #fee2e2; font-weight: 700; }
 
         /* 우측 하단 추적 상태 뱃지 */
@@ -654,10 +661,12 @@
             var speedWidgetEl = document.getElementById('speed-widget');
             speedValEl.innerText = currentSpeedKmh;
 
-            if (currentSpeedKmh > 20) {
+            // 속도별 색상 표시: 35km/h 초과 시 적색, 20km/h 초과 시 황색, 그 외 기본색
+            speedWidgetEl.classList.remove('caution', 'overspeed');
+            if (currentSpeedKmh > 35) {
                 speedWidgetEl.classList.add('overspeed');
-            } else {
-                speedWidgetEl.classList.remove('overspeed');
+            } else if (currentSpeedKmh > 20) {
+                speedWidgetEl.classList.add('caution');
             }
 
             if (currentSpeedKmh >= 3) {
