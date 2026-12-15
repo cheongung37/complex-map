@@ -7,21 +7,32 @@
     
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
     <style>
-        body, html { padding: 0; margin: 0; height: 100%; font-family: 'Noto Sans KR', sans-serif; background-color: #f4f7f9; overflow: hidden; }
+        body, html {
+            padding: 0;
+            margin: 0;
+            height: 100dvh; /* 모바일 주소창 높이를 고려한 전체 화면 높이 */
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #f4f7f9;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
         
         /* 1. 상단 앱 헤더 (좌측 타이틀 + 우측 미니 버튼) */
         #top-header {
             background-color: #fff;
-            padding: 10px 15px;
+            padding: 10px 12px;
             display: flex;
-            justify-content: space-between; /* 양쪽 끝으로 배치 */
+            justify-content: space-between;
             align-items: center;
+            gap: 8px;
             box-shadow: 0 2px 8px rgba(0,0,0,0.1);
             position: relative;
             z-index: 2000;
+            flex-shrink: 0;
         }
 
         /* 좌측 타이틀 영역 */
@@ -39,10 +50,9 @@
             flex-wrap: wrap;
             gap: 4px;
             justify-content: flex-end;
-            max-width: 65%; /* 타이틀을 침범하지 않도록 제한 */
         }
 
-        /* 미니 버튼 공통 스타일 (크기 50% 축소) */
+        /* 미니 버튼 공통 스타일 */
         .btn-mini {
             padding: 4px 8px;
             border: none;
@@ -70,17 +80,24 @@
         #safety-notice {
             background-color: #fffbeb;
             border-left: 5px solid #f59e0b;
-            padding: 10px 15px;
+            padding: 8px 15px;
             margin: 0;
             font-size: 12px;
             color: #92400e;
             line-height: 1.4;
             position: relative;
             z-index: 1900;
+            flex-shrink: 0;
         }
 
-        /* 3. 지도 영역 (하단 메뉴가 사라졌으므로 높이를 더 넓게 씀) */
-        #map { height: calc(100% - 100px); width: 100%; position: relative; z-index: 1; background: #eee; }
+        /* 3. 지도 영역 (상단 헤더/안전수칙 높이와 무관하게 남은 영역 100% 자동 채움) */
+        #map {
+            flex: 1;
+            width: 100%;
+            position: relative;
+            z-index: 1;
+            background: #eee;
+        }
 
         /* 지도 확대/축소 버튼 위치 */
         .leaflet-top.leaflet-right { top: 10px !important; }
@@ -115,13 +132,14 @@
             <button id="btn-pc" onclick="loadRoute('pc.kmz', this)" class="btn-mini btn-dest">여수 PC</button>
             <button id="btn-ds-main" onclick="loadRoute('D_main_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(정문)</button>
             <button id="btn-ds-south" onclick="loadRoute('D_south_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(남문)</button>
+            <button id="btn-logistics" onclick="loadRoute('logistics.kml', this)" class="btn-mini btn-dest">물류팀</button>
         </div>
     </div>
 
     <div id="safety-notice">
         <strong>⚠️ 단지 내 운행 안전 수칙</strong><br>
-        • 전 구간 <strong>시속 20km 이하</strong> 서행 준수<br>
-        • 파란 점(내 위치)이 경로를 벗어나지 않게 주의하세요.
+        - 전 구간 <strong>시속 20km 이하</strong> 서행 준수<br>
+        - 파란 점(내 위치)이 경로를 벗어나지 않게 주의하세요.
     </div>
 
     <div id="map"></div>
@@ -141,17 +159,21 @@
         var currentKmzLayer = null;
         var userLatLng = null;
         var gpsMarker = null;
+        var gpsAccuracyCircle = null;
 
         function loadRoute(fileName, btnElement) {
             var buttons = document.querySelectorAll('.btn-dest');
             buttons.forEach(function(b) { b.classList.remove('active'); });
-            btnElement.classList.add('active');
+            if (btnElement) {
+                btnElement.classList.add('active');
+            }
 
-            if (currentKmzLayer) { map.removeLayer(currentKmzLayer); }
+            if (currentKmzLayer) {
+                map.removeLayer(currentKmzLayer);
+            }
 
             currentKmzLayer = L.kmzLayer().addTo(map);
             currentKmzLayer.on('load', function(e) {
-                // 하단 버튼이 없어졌으므로 상하좌우 동일한 균형 여백(padding: 40) 적용
                 var bounds = e.layer.getBounds();
                 if (bounds && bounds.isValid()) {
                     map.fitBounds(bounds, { padding: [40, 40] });
@@ -201,9 +223,25 @@
         map.on('locationfound', function(e) {
             userLatLng = e.latlng;
             if (!gpsMarker) {
-                gpsMarker = L.marker(e.latlng).addTo(map).bindPopup("기사님 현재 위치");
+                gpsAccuracyCircle = L.circle(e.latlng, {
+                    radius: e.accuracy / 2,
+                    color: '#2563eb',
+                    fillColor: '#3b82f6',
+                    fillOpacity: 0.15,
+                    weight: 1
+                }).addTo(map);
+
+                gpsMarker = L.circleMarker(e.latlng, {
+                    radius: 8,
+                    color: '#ffffff',
+                    weight: 3,
+                    fillColor: '#2563eb',
+                    fillOpacity: 1
+                }).addTo(map).bindPopup("기사님 현재 위치");
             } else {
                 gpsMarker.setLatLng(e.latlng);
+                gpsAccuracyCircle.setLatLng(e.latlng);
+                gpsAccuracyCircle.setRadius(e.accuracy / 2);
             }
         });
 
