@@ -625,11 +625,9 @@
             currentKmzLayer = L.kmzLayer().addTo(map);
             currentKmzLayer.on('load', function(e) {
                 if (isNavMode && userLatLng) {
-                    // 내비게이션 활성 상태: 경로만 교체하고 내 위치(하단 중앙) + 진행방향 위쪽 유지
                     var targetZoom = map.getZoom() < 17 ? 18 : map.getZoom();
                     updateNavigationCamera(targetZoom);
                 } else {
-                    // 일반 상태: 전체 경로가 보이도록 fitBounds
                     var bounds = e.layer.getBounds();
                     if (bounds && bounds.isValid()) {
                         map.fitBounds(bounds, { padding: [120, 120] });
@@ -669,7 +667,6 @@
                 }
                 parseLayersRecursively(e.layer);
 
-                // 내비게이션 회전 상태일 때 새로 추가된 마커/라벨도 즉시 정방향으로 역회전 보정
                 if (isNavMode) {
                     applyMapRotation(-currentHeading);
                 }
