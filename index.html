@@ -72,27 +72,41 @@
         .btn-dest { background-color: #fff; color: #64748b; border: 1px solid #e2e8f0; }
         .btn-dest.active { background-color: #2563eb; color: #fff; border-color: #2563eb; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3); }
 
-        /* 2. 안전 수칙 박스 */
-        #safety-notice {
-            background-color: #fffbeb;
-            border-left: 5px solid #f59e0b;
-            padding: 6px 12px;
-            margin: 0;
-            font-size: 11px;
-            color: #92400e;
-            line-height: 1.35;
-            position: relative;
-            z-index: 1900;
-            flex-shrink: 0;
-        }
-
-        /* 3. 지도 뷰포트 및 회전 래퍼 */
+        /* 2. 지도 뷰포트 및 회전 래퍼 */
         #map-viewport {
             flex: 1;
             width: 100%;
             position: relative;
             overflow: hidden;
             background: #1e293b;
+        }
+
+        /* 안전 수칙 플로팅 박스 (글자 크기만큼만 바탕 표시, 나머지는 지도 노출) */
+        #safety-notice {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            z-index: 1500;
+            width: fit-content;
+            max-width: calc(100% - 64px); /* 우측 줌 버튼 공간 확보 */
+            background-color: rgba(255, 251, 235, 0.92);
+            border-left: 4px solid #f59e0b;
+            border-radius: 8px;
+            padding: 7px 12px;
+            margin: 0;
+            font-size: 11px;
+            color: #92400e;
+            line-height: 1.4;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+            backdrop-filter: blur(3px);
+            display: flex;
+            align-items: flex-start;
+            gap: 4px;
+            pointer-events: none; /* 박스 주변 터치/드래그 방해 최소화 */
+        }
+        #safety-notice .notice-prefix {
+            white-space: nowrap;
+            flex-shrink: 0;
         }
 
         /* 회전 시 모서리가 잘리지 않도록 화면 대각선보다 크게 확장 */
@@ -188,7 +202,7 @@
             z-index: 2;
         }
 
-        /* 4. 화면 고정 UI (줌 버튼, 속도계, 내비 상태 표시) */
+        /* 3. 화면 고정 UI (줌 버튼, 속도계, 내비 상태 표시) */
         .floating-zoom {
             position: absolute;
             top: 12px;
@@ -271,7 +285,7 @@
             gap: 5px;
         }
 
-        /* 5. 스마트폰 가로모드(Landscape) 최적화 */
+        /* 4. 스마트폰 가로모드(Landscape) 최적화 */
         @media (orientation: landscape) and (max-height: 550px) {
             #top-header {
                 padding: 5px 10px;
@@ -284,13 +298,11 @@
                 font-size: 10px;
             }
             #safety-notice {
-                padding: 4px 12px;
-                font-size: 10.5px;
-                display: flex;
-                align-items: center;
-                gap: 10px;
+                top: 8px;
+                left: 8px;
+                padding: 5px 10px;
+                font-size: 10px;
             }
-            #safety-notice br { display: none; }
             #speed-widget {
                 bottom: 10px;
                 left: 10px;
@@ -326,12 +338,16 @@
         </div>
     </div>
 
-    <div id="safety-notice">
-        <strong>⚠️ 단지 내 운행 안전 수칙:</strong>
-        <span>전 구간 <strong>시속 20km 이하</strong> 서행 준수 / 파란 화살표(내 위치)가 경로를 벗어나지 않게 주의하세요.</span>
-    </div>
-
     <div id="map-viewport">
+        <!-- 지도 위에 글자 크기만큼만 떠 있는 안전 수칙 박스 -->
+        <div id="safety-notice">
+            <span class="notice-prefix">⚠️</span>
+            <div>
+                <strong>단지 내 운행 안전 수칙:</strong> 전 구간 <strong>시속 20km 이하</strong> 서행 준수 /<br>
+                파란 화살표(내 위치)가 경로를 벗어나지 않게 주의하세요.
+            </div>
+        </div>
+
         <div id="map-rotator">
             <div id="map"></div>
         </div>
@@ -430,13 +446,10 @@
             var viewport = document.getElementById('map-viewport');
             var viewHeight = viewport ? viewport.clientHeight : window.innerHeight;
 
-            // 화면 세로 높이의 약 28% 만큼 위쪽(진행 방향 앞쪽)을 지도 중심으로 잡으면
-            // 내 위치 마커가 화면 아래쪽 중앙(하단에서 약 22% 위치)에 위치함
             var forwardOffsetPx = viewHeight * 0.28;
             var headingRad = (currentHeading * Math.PI) / 180;
 
             var userPoint = map.project(latlng, z);
-            // 지도 픽셀 좌표계(X: 동쪽+, Y: 남쪽+)에서 진행 방향(heading)으로 앞선 지점 계산
             var targetPoint = L.point(
                 userPoint.x + Math.sin(headingRad) * forwardOffsetPx,
                 userPoint.y - Math.cos(headingRad) * forwardOffsetPx
@@ -449,7 +462,6 @@
         // 내비게이션 화면 갱신 (회전 + 하단 중앙 고정)
         function updateNavigationCamera(zoomLevel) {
             if (!isNavMode || !userLatLng) return;
-            // 진행 방향(currentHeading)이 화면 위쪽(0도)을 향하도록 지도를 -currentHeading 만큼 회전
             applyMapRotation(-currentHeading);
             focusUserAtBottomCenter(userLatLng, zoomLevel);
         }
@@ -471,7 +483,7 @@
             }
         }
 
-        // 사용자가 지도를 손으로 직접 드래그하면 추적 모드 일시 해제 (다른 곳 검색/탐색 가능)
+        // 사용자가 지도를 손으로 직접 드래그하면 추적 모드 일시 해제
         map.on('dragstart', function() {
             if (isNavMode) {
                 isNavMode = false;
@@ -487,15 +499,12 @@
             compassListenerAdded = true;
 
             var handler = function(e) {
-                // 주행 중(시속 3km/h 이상)에는 GPS 이동 방향을 우선 사용하고, 정지/저속 시 나침반 사용
                 if (currentSpeedKmh >= 3) return;
 
                 var compassHeading = null;
                 if (typeof e.webkitCompassHeading === 'number') {
-                    // iOS Safari (진북 기준 시계방향)
                     compassHeading = e.webkitCompassHeading;
                 } else if (e.alpha !== null) {
-                    // Android Chrome 등 (화면 방향 보정 포함)
                     var screenAngle = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
                     compassHeading = (360 - e.alpha + screenAngle) % 360;
                 }
@@ -568,13 +577,12 @@
             });
         }
 
-        // 경로 로드 (경로 선택 시 전체 경로가 보이도록 북쪽 기준으로 초기화)
+        // 경로 로드
         function loadRoute(fileName, btnElement) {
             var buttons = document.querySelectorAll('.btn-dest');
             buttons.forEach(function(b) { b.classList.remove('active'); });
             if (btnElement) btnElement.classList.add('active');
 
-            // 경로 전체 조망을 위해 회전 초기화
             isNavMode = false;
             var locBtn = document.getElementById('btn-my-loc');
             if (locBtn) locBtn.classList.remove('nav-active');
@@ -589,7 +597,6 @@
             currentKmzLayer.on('load', function(e) {
                 var bounds = e.layer.getBounds();
                 if (bounds && bounds.isValid()) {
-                    // 회전 컨테이너가 크므로 실제 뷰포트 크기에 맞춰 여유 패딩 적용
                     map.fitBounds(bounds, { padding: [120, 120] });
                 }
 
@@ -636,40 +643,35 @@
         map.on('locationfound', function(e) {
             userLatLng = e.latlng;
 
-            // 1. 속도 계산 (m/s -> km/h)
             if (typeof e.speed === 'number' && !isNaN(e.speed) && e.speed >= 0) {
                 currentSpeedKmh = Math.round(e.speed * 3.6);
             } else {
                 currentSpeedKmh = 0;
             }
-            // GPS 미세 오차(1km/h 이하 떨림)는 0으로 보정
             if (currentSpeedKmh <= 1) currentSpeedKmh = 0;
 
             var speedValEl = document.getElementById('speed-value');
             var speedWidgetEl = document.getElementById('speed-widget');
             speedValEl.innerText = currentSpeedKmh;
 
-            // 20km/h 초과 시 경고 표시
             if (currentSpeedKmh > 20) {
                 speedWidgetEl.classList.add('overspeed');
             } else {
                 speedWidgetEl.classList.remove('overspeed');
             }
 
-            // 2. 이동 경로 기반 방향 계산 (주행 중일 때 GPS heading 또는 이전 좌표와의 각도 사용)
             if (currentSpeedKmh >= 3) {
                 if (typeof e.heading === 'number' && !isNaN(e.heading)) {
                     currentHeading = e.heading;
                 } else if (prevLatLng) {
                     var movedDist = map.distance(prevLatLng, e.latlng);
-                    if (movedDist > 2) { // 2m 이상 이동 시 방위각 갱신
+                    if (movedDist > 2) {
                         currentHeading = calculateBearing(prevLatLng.lat, prevLatLng.lng, e.latlng.lat, e.latlng.lng);
                     }
                 }
             }
             prevLatLng = e.latlng;
 
-            // 3. 내 위치 화살표 마커 생성 및 위치/방향 갱신
             if (!gpsMarker) {
                 gpsAccuracyCircle = L.circle(e.latlng, {
                     radius: Math.min(e.accuracy / 2, 30),
@@ -699,7 +701,6 @@
                 updatePuckArrow(currentHeading);
             }
 
-            // 4. 내비게이션 추적 모드 활성 상태면 화면 하단 중앙 + 진행방향 위쪽 유지
             if (isNavMode) {
                 updateNavigationCamera();
             }
@@ -709,7 +710,6 @@
             console.log("GPS 신호 대기 중...");
         });
 
-        // 안드로이드 등 별도 권한 팝업이 필요 없는 기기는 페이지 로드 시 나침반 자동 연결
         startCompassListener();
 
         window.onload = function() {
