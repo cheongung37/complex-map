@@ -401,8 +401,6 @@
     <script src="https://unpkg.com/leaflet-kmz@latest/dist/leaflet-kmz.js"></script>
     
     <script>
-        // 모바일 터치는 아래 커스텀 회전·기울기 보정 제스처가 일관되게 처리하므로
-        // 모바일 기본 비회전 dragging/touchZoom 충돌을 방지하고 PC 마우스 드래그/휠은 유지
         var isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 
         var map = L.map('map', {
@@ -508,11 +506,11 @@
         }
 
         // =========================================================================
-        // 어떤 맵 상태('내 위치' 회전/기울기 포함)에서도 동일하고 자연스러운 멀티터치 제스처:
+        // 구글 어스식 멀티터치 제스처:
         // - 한 손가락: 회전·기울기가 보정된 부드러운 이동(드래그)
         // - 두 손가락 벌리기/오므리기: 확대/축소(핀치 줌)
         // - 두 손가락 비틀기: 평면 회전(트위스트)
-        // - 두 손가락 모아 위/아래로 밀고 당기기: 3D 입체 기울기 (민감도 절반: 0.14)
+        // - 두 손가락 모아 위/아래로 밀고 당기기: 3D 입체 기울기 (민감도: 0.10)
         // =========================================================================
         (function setupUniversalTouchGestures() {
             var viewport = document.getElementById('map-viewport');
@@ -566,7 +564,6 @@
 
             viewport.addEventListener('touchmove', function(e) {
                 if (e.touches.length === 1 && gestureMode === 'one') {
-                    // 한 손가락 이동: 내 위치 회전·기울기 상태에서도 이동경로와 똑같이 손가락 방향으로 이동
                     var cx = e.touches[0].clientX;
                     var cy = e.touches[0].clientY;
                     var dx = cx - lastSingleX;
@@ -604,12 +601,12 @@
                     var scaleRatio = (lastTouchDist > 10 && currentDist > 10) ? (currentDist / lastTouchDist) : 1;
                     var zoomDelta = Math.log2(scaleRatio);
 
-                    // 3. 두 손가락 3D 기울기(Tilt) 판별 (민감도 기존 0.28 -> 절반인 0.14로 완화)
+                    // 3. 두 손가락 3D 기울기(Tilt) 판별 (민감도 0.10 적용)
                     var isPinchingStrongly = Math.abs(scaleRatio - 1) > 0.035;
                     var nextTilt = currentMapTilt;
 
                     if (!isPinchingStrongly && Math.abs(dy2) > 1.5) {
-                        nextTilt = Math.max(0, Math.min(58, currentMapTilt - dy2 * 0.14));
+                        nextTilt = Math.max(0, Math.min(58, currentMapTilt - dy2 * 0.10));
                     } else if (Math.abs(dx2) > 0.5 || Math.abs(dy2) > 0.5) {
                         panMapByScreenDelta(dx2, dy2);
                     }
@@ -633,7 +630,6 @@
                     var rotator = document.getElementById('map-rotator');
                     if (rotator) rotator.classList.remove('gesture-rotating');
                 } else if (e.touches.length === 1) {
-                    // 두 손가락 조작 중 한 손가락만 뗐을 때 남은 한 손가락 기준 좌표로 자연스럽게 이어짐
                     gestureMode = 'one';
                     lastSingleX = e.touches[0].clientX;
                     lastSingleY = e.touches[0].clientY;
