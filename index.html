@@ -92,6 +92,9 @@
         #map-viewport.is-dragging {
             cursor: grabbing;
         }
+        #map-viewport.is-zooming {
+            cursor: ns-resize;
+        }
 
         /* 안전 수칙 플로팅 박스 */
         #safety-notice {
@@ -405,8 +408,6 @@
     <script src="https://unpkg.com/leaflet-kmz@latest/dist/leaflet-kmz.js"></script>
     
     <script>
-        // 모바일 터치와 PC 마우스 모두 회전·기울기 보정 제스처가 일관되게 처리하도록
-        // 기본 비회전 dragging은 끄고 아래 통합 포인터(터치+마우스) 핸들러로 제어
         var map = L.map('map', {
             zoomControl: false,
             attributionControl: false,
@@ -434,7 +435,7 @@
         var gpsAccuracyCircle = null;
         var hasInitialGpsSnap = false; // 첫 GPS 수신 시 즉시 하단 중앙 이동 처리 여부
 
-        // 내비게이션 및 3D 시점 상태 변수 (첫 화면부터 '내 위치' 내비 추적 활성화)
+        // 내비게이션 및 3D 시점 상태 변수
         var isNavMode = true;        // 내 위치 추적 + 진행방향 위쪽 고정 모드
         var currentHeading = 0;      // 0 ~ 360도 (북쪽=0)
         var currentMapRotation = 0;  // Z축 회전각 (Yaw)
@@ -511,11 +512,11 @@
         }
 
         // =========================================================================
-        // 모바일(터치) + PC(마우스) 통합 지도 조작 핸들러
+        // 모바일(터치) + PC(마우스 - 구글 어스 스타일) 통합 지도 조작 핸들러
         // - PC 마우스 좌클릭 드래그: 회전·3D 기울기가 보정된 지도 이동
-        // - PC 마우스 우클릭 드래그: 좌우(평면 회전), 상하(3D 원근 기울기)
-        // - PC 마우스 휠: 확대/축소
-        // - 모바일 한/두 손가락: 이동, 핀치 줌, 회전, 3D 원근 기울기(민감도 0.10)
+        // - PC 마우스 가운데 휠 스크롤: 줌 인/아웃
+        // - PC 마우스 가운데 휠 클릭 후 드래그: 상하(3D 원근 기울기), 좌우(평면 회전)
+        // - PC 마우스 우클릭 후 드래그: 줌 인/아웃 (구글 어스 방식: 아래로 드래그=확대, 위로 드래그=축소)
         // =========================================================================
         (function setupUniversalMapControls() {
             var viewport = document.getElementById('map-viewport');
@@ -529,7 +530,7 @@
             var lastCenterX = 0;
             var lastCenterY = 0;
 
-            var mouseMode = 'none'; // 'none' | 'pan' | 'tiltRotate'
+            var mouseMode = 'none'; // 'none' | 'pan' | 'middleTiltRotate' | 'rightZoom'
             var lastMouseX = 0;
             var lastMouseY = 0;
 
@@ -543,7 +544,6 @@
                 return Math.sqrt(dx * dx + dy * dy);
             }
 
-            // 화면 이동량을 현재 지도 회전각 및 3D 기울기 비율에 맞게 지도 픽셀 이동량으로 변환
             function panMapByScreenDelta(dxScreen, dyScreen) {
                 var tiltRad = (currentMapTilt * Math.PI) / 180;
                 var tiltScaleY = Math.max(0.45, Math.cos(tiltRad));
@@ -645,22 +645,33 @@
                 }
             }, { passive: true });
 
-            // 2. PC 마우스 이벤트 (좌클릭 드래그 이동 + 우클릭 드래그 회전/3D 기울기)
+            // 2. PC 마우스 이벤트 (구글 어스 방식)
             viewport.addEventListener('mousedown', function(e) {
-                // 화면 고정 UI 버튼(줌, 나침반, 상태 배지 등) 클릭은 제외
                 if (e.target.closest('.floating-zoom') || e.target.closest('#nav-status-pill')) {
                     return;
                 }
+
+                // 가운데 휠 클릭 시 브라우저 기본 오토스크롤 아이콘 방지
+                if (e.button === 1) {
+                    e.preventDefault();
+                }
+
                 enterFreeExploreMode();
                 lastMouseX = e.clientX;
                 lastMouseY = e.clientY;
 
                 if (e.button === 0) {
+                    // 좌클릭: 지도 이동
                     mouseMode = 'pan';
                     viewport.classList.add('is-dragging');
-                } else if (e.button === 2) {
-                    mouseMode = 'tiltRotate';
+                } else if (e.button === 1) {
+                    // 가운데 휠 누르고 드래그: 3D 기울기(상하) + 회전(좌우)
+                    mouseMode = 'middleTiltRotate';
                     viewport.classList.add('is-dragging');
+                } else if (e.button === 2) {
+                    // 우클릭 누르고 드래그: 줌 인/아웃
+                    mouseMode = 'rightZoom';
+                    viewport.classList.add('is-zooming');
                 }
             });
 
@@ -674,10 +685,17 @@
                     if (Math.abs(dx) > 0.1 || Math.abs(dy) > 0.1) {
                         panMapByScreenDelta(dx, dy);
                     }
-                } else if (mouseMode === 'tiltRotate') {
+                } else if (mouseMode === 'middleTiltRotate') {
+                    // 휠 버튼을 누른 채 위로 밀면 3D 기울기 증가, 아래로 당기면 평면 복귀 / 좌우 이동 시 회전
                     var nextRot = currentMapRotation + dx * 0.35;
-                    var nextTilt = Math.max(0, Math.min(58, currentMapTilt - dy * 0.25));
+                    var nextTilt = Math.max(0, Math.min(58, currentMapTilt - dy * 0.22));
                     applyMapTransform(nextRot, nextTilt, true);
+                } else if (mouseMode === 'rightZoom') {
+                    // 구글 어스식 우클릭 드래그 줌: 아래로 당기면 확대(+), 위로 밀면 축소(-)
+                    if (Math.abs(dy) > 0.2) {
+                        var zoomChange = dy * 0.015;
+                        map.setZoom(map.getZoom() + zoomChange, { animate: false });
+                    }
                 }
 
                 lastMouseX = e.clientX;
@@ -687,17 +705,18 @@
             window.addEventListener('mouseup', function() {
                 if (mouseMode !== 'none') {
                     mouseMode = 'none';
-                    viewport.classList.remove('is-dragging');
+                    viewport.classList.remove('is-dragging', 'is-zooming');
                     var rotator = document.getElementById('map-rotator');
                     if (rotator) rotator.classList.remove('gesture-rotating');
                 }
             });
 
-            // 지도 영역 우클릭 메뉴 방지 (우클릭 드래그 회전/기울기용)
+            // 지도 영역 우클릭 메뉴 방지
             viewport.addEventListener('contextmenu', function(e) {
                 e.preventDefault();
             });
 
+            // 가운데 휠 스크롤: 줌 인/아웃
             viewport.addEventListener('wheel', function() {
                 enterFreeExploreMode();
             }, { passive: true });
