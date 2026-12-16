@@ -87,6 +87,10 @@
             touch-action: none;
             perspective: 950px;
             perspective-origin: 50% 65%;
+            cursor: grab;
+        }
+        #map-viewport.is-dragging {
+            cursor: grabbing;
         }
 
         /* 안전 수칙 플로팅 박스 */
@@ -401,16 +405,16 @@
     <script src="https://unpkg.com/leaflet-kmz@latest/dist/leaflet-kmz.js"></script>
     
     <script>
-        var isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-
+        // 모바일 터치와 PC 마우스 모두 회전·기울기 보정 제스처가 일관되게 처리하도록
+        // 기본 비회전 dragging은 끄고 아래 통합 포인터(터치+마우스) 핸들러로 제어
         var map = L.map('map', {
             zoomControl: false,
             attributionControl: false,
-            dragging: !isTouchDevice,
+            dragging: false,
             touchZoom: false,
             scrollWheelZoom: true,
             doubleClickZoom: true,
-            boxZoom: true,
+            boxZoom: false,
             zoomSnap: 0.1,
             zoomDelta: 0.5
         }).setView([34.839686, 127.679494], 18);
@@ -506,8 +510,14 @@
             applyMapTransform(0, 0, false);
         }
 
-        // 멀티터치 제스처 (이동 / 핀치 줌 / 트위스트 회전 / 3D 기울기)
-        (function setupUniversalTouchGestures() {
+        // =========================================================================
+        // 모바일(터치) + PC(마우스) 통합 지도 조작 핸들러
+        // - PC 마우스 좌클릭 드래그: 회전·3D 기울기가 보정된 지도 이동
+        // - PC 마우스 우클릭 드래그: 좌우(평면 회전), 상하(3D 원근 기울기)
+        // - PC 마우스 휠: 확대/축소
+        // - 모바일 한/두 손가락: 이동, 핀치 줌, 회전, 3D 원근 기울기(민감도 0.10)
+        // =========================================================================
+        (function setupUniversalMapControls() {
             var viewport = document.getElementById('map-viewport');
             if (!viewport) return;
 
@@ -519,6 +529,10 @@
             var lastCenterX = 0;
             var lastCenterY = 0;
 
+            var mouseMode = 'none'; // 'none' | 'pan' | 'tiltRotate'
+            var lastMouseX = 0;
+            var lastMouseY = 0;
+
             function getTouchAngle(t1, t2) {
                 return Math.atan2(t2.clientY - t1.clientY, t2.clientX - t1.clientX) * (180 / Math.PI);
             }
@@ -529,6 +543,7 @@
                 return Math.sqrt(dx * dx + dy * dy);
             }
 
+            // 화면 이동량을 현재 지도 회전각 및 3D 기울기 비율에 맞게 지도 픽셀 이동량으로 변환
             function panMapByScreenDelta(dxScreen, dyScreen) {
                 var tiltRad = (currentMapTilt * Math.PI) / 180;
                 var tiltScaleY = Math.max(0.45, Math.cos(tiltRad));
@@ -540,6 +555,7 @@
                 map.panBy([-dxMap, -dyMap], { animate: false });
             }
 
+            // 1. 모바일 터치 이벤트
             viewport.addEventListener('touchstart', function(e) {
                 if (e.touches.length === 1) {
                     enterFreeExploreMode();
@@ -629,9 +645,59 @@
                 }
             }, { passive: true });
 
-            viewport.addEventListener('mousedown', function() {
+            // 2. PC 마우스 이벤트 (좌클릭 드래그 이동 + 우클릭 드래그 회전/3D 기울기)
+            viewport.addEventListener('mousedown', function(e) {
+                // 화면 고정 UI 버튼(줌, 나침반, 상태 배지 등) 클릭은 제외
+                if (e.target.closest('.floating-zoom') || e.target.closest('#nav-status-pill')) {
+                    return;
+                }
                 enterFreeExploreMode();
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+
+                if (e.button === 0) {
+                    mouseMode = 'pan';
+                    viewport.classList.add('is-dragging');
+                } else if (e.button === 2) {
+                    mouseMode = 'tiltRotate';
+                    viewport.classList.add('is-dragging');
+                }
             });
+
+            window.addEventListener('mousemove', function(e) {
+                if (mouseMode === 'none') return;
+
+                var dx = e.clientX - lastMouseX;
+                var dy = e.clientY - lastMouseY;
+
+                if (mouseMode === 'pan') {
+                    if (Math.abs(dx) > 0.1 || Math.abs(dy) > 0.1) {
+                        panMapByScreenDelta(dx, dy);
+                    }
+                } else if (mouseMode === 'tiltRotate') {
+                    var nextRot = currentMapRotation + dx * 0.35;
+                    var nextTilt = Math.max(0, Math.min(58, currentMapTilt - dy * 0.25));
+                    applyMapTransform(nextRot, nextTilt, true);
+                }
+
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            });
+
+            window.addEventListener('mouseup', function() {
+                if (mouseMode !== 'none') {
+                    mouseMode = 'none';
+                    viewport.classList.remove('is-dragging');
+                    var rotator = document.getElementById('map-rotator');
+                    if (rotator) rotator.classList.remove('gesture-rotating');
+                }
+            });
+
+            // 지도 영역 우클릭 메뉴 방지 (우클릭 드래그 회전/기울기용)
+            viewport.addEventListener('contextmenu', function(e) {
+                e.preventDefault();
+            });
+
             viewport.addEventListener('wheel', function() {
                 enterFreeExploreMode();
             }, { passive: true });
@@ -719,10 +785,7 @@
             }
         }
 
-        // Leaflet 내부 드래그/줌 이벤트 발생 시에도 자유 탐색 전환 및 라벨 역회전 보장
-        map.on('dragstart', function() {
-            enterFreeExploreMode();
-        });
+        // Leaflet 줌 이벤트 발생 시 라벨 역회전 보장
         map.on('zoomend', function() {
             var counterAngle = -currentMapRotation;
             document.querySelectorAll('.leaflet-tooltip.always-on-label').forEach(function(el) {
