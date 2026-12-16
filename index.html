@@ -124,14 +124,14 @@
             flex-shrink: 0;
         }
 
-        /* 3D 기울기(rotateX) 및 회전(rotateZ) 컨테이너 (GPU 가속 및 깜빡임 방지) */
+        /* 3D 기울기(rotateX), 회전(rotateZ), 연속 제스처 스케일(scale) 컨테이너 */
         #map-rotator {
             position: absolute;
             width: 210vmax;
             height: 210vmax;
             top: 50%;
             left: 50%;
-            transform: translate3d(-50%, -50%, 0) rotateX(0deg) rotateZ(0deg);
+            transform: translate3d(-50%, -50%, 0) rotateX(0deg) rotateZ(0deg) scale(1);
             transform-origin: 50% 50%;
             will-change: transform;
             backface-visibility: hidden;
@@ -156,7 +156,7 @@
             -webkit-backface-visibility: hidden;
         }
         .leaflet-fade-anim .leaflet-tile {
-            transition: opacity 0.18s linear;
+            transition: opacity 0.2s linear;
         }
 
         /* 지도 회전 시 툴팁 글자가 거꾸로 뒤집히지 않도록 역회전 보정 */
@@ -425,7 +425,7 @@
             attributionControl: false,
             dragging: false,
             touchZoom: false,
-            scrollWheelZoom: false, // 커스텀 부드러운 휠 줌으로 대체
+            scrollWheelZoom: false,
             doubleClickZoom: true,
             boxZoom: false,
             zoomAnimation: true,
@@ -434,7 +434,6 @@
             zoomDelta: 0.5
         }).setView([34.839686, 127.679494], 18);
 
-        // keepBuffer: 6, updateWhenZooming: false 로 설정하여 줌 도중 타일이 비어 깜빡이는 현상 방지
         L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
             maxZoom: 20,
             keepBuffer: 6,
@@ -458,10 +457,11 @@
         var currentHeading = 0;
         var currentMapRotation = 0;
         var currentMapTilt = 0;
+        var previewZoomScale = 1; // 제스처 진행 중 GPU 연속 스케일 배율 (깜빡임 원천 제거)
         var currentSpeedKmh = 0;
         var compassListenerAdded = false;
 
-        // 부드러운 연속 줌(Smooth Zoom) 보간 엔진
+        // 부드러운 연속 줌(Smooth Zoom) 보간 엔진 (마우스 휠 및 +/- 버튼용)
         var targetZoomLevel = 18;
         var isSmoothZoomRunning = false;
 
@@ -479,7 +479,6 @@
                     return;
                 }
 
-                // 매 프레임마다 목표 줌으로 28%씩 부드럽게 보간 이동 (깜빡임 방지)
                 var nextZ = currentZ + diff * 0.28;
                 map.setZoom(nextZ, { animate: false });
                 requestAnimationFrame(step);
@@ -519,11 +518,14 @@
             return currentAngle + diff;
         }
 
-        // 3D 기울기(rotateX) + 평면 회전(rotateZ) 및 라벨 역회전 통합 적용
-        function applyMapTransform(angleDeg, tiltDeg, immediate) {
+        // 3D 기울기(rotateX) + 평면 회전(rotateZ) + 제스처 실시간 스케일(scale) 통합 적용
+        function applyMapTransform(angleDeg, tiltDeg, immediate, scaleOverride) {
             currentMapRotation = immediate ? angleDeg : normalizeRotation(angleDeg, currentMapRotation);
             if (typeof tiltDeg === 'number' && !isNaN(tiltDeg)) {
                 currentMapTilt = Math.max(0, Math.min(58, tiltDeg));
+            }
+            if (typeof scaleOverride === 'number' && !isNaN(scaleOverride)) {
+                previewZoomScale = scaleOverride;
             }
 
             var rotator = document.getElementById('map-rotator');
@@ -533,7 +535,8 @@
                 } else {
                     rotator.classList.remove('gesture-rotating');
                 }
-                rotator.style.transform = 'translate3d(-50%, -50%, 0) rotateX(' + currentMapTilt + 'deg) rotateZ(' + currentMapRotation + 'deg)';
+                rotator.style.transform =
+                    'translate3d(-50%, -50%, 0) rotateX(' + currentMapTilt + 'deg) rotateZ(' + currentMapRotation + 'deg) scale(' + previewZoomScale + ')';
             }
 
             var needle = document.getElementById('compass-needle-icon');
@@ -541,14 +544,41 @@
                 needle.style.transform = 'rotate(' + currentMapRotation + 'deg)';
             }
 
+            // 회전 및 줌 스케일 중에도 마커 배지와 이름표가 일정한 크기·정방향을 유지하도록 보정
             var counterAngle = -currentMapRotation;
+            var invScale = 1 / previewZoomScale;
             document.querySelectorAll('.custom-badge-icon').forEach(function(el) {
-                el.style.transform = 'rotate(' + counterAngle + 'deg)';
+                el.style.transform = 'rotate(' + counterAngle + 'deg) scale(' + invScale + ')';
             });
             document.querySelectorAll('.leaflet-tooltip.always-on-label').forEach(function(el) {
-                var baseTransform = el.style.transform.replace(/\s*rotate\([^)]*\)/g, '');
-                el.style.transform = baseTransform + ' rotate(' + counterAngle + 'deg)';
+                var baseTransform = el.style.transform.replace(/\s*(rotate|scale)\([^)]*\)/g, '');
+                el.style.transform = baseTransform + ' rotate(' + counterAngle + 'deg) scale(' + invScale + ')';
             });
+        }
+
+        // 핀치 줌 / 마우스 우클릭 줌 제스처 종료 시 누적된 스케일을 Leaflet 최종 줌 레벨로 1회 매끄럽게 확정
+        function commitGestureZoom() {
+            if (Math.abs(previewZoomScale - 1) > 0.001) {
+                var zoomDelta = Math.log2(previewZoomScale);
+                var minZ = map.getMinZoom();
+                var maxZ = map.getMaxZoom();
+                var finalZoom = Math.max(minZ, Math.min(maxZ, map.getZoom() + zoomDelta));
+
+                previewZoomScale = 1;
+                targetZoomLevel = finalZoom;
+
+                // 트랜지션 없이 스케일 1 복원과 Leaflet 줌 설정을 동일 프레임에 실행해 깜빡임 제거
+                applyMapTransform(currentMapRotation, currentMapTilt, true, 1);
+                map.setZoom(finalZoom, { animate: false });
+
+                requestAnimationFrame(function() {
+                    var rotator = document.getElementById('map-rotator');
+                    if (rotator) rotator.classList.remove('gesture-rotating');
+                });
+            } else {
+                previewZoomScale = 1;
+                applyMapTransform(currentMapRotation, currentMapTilt, false, 1);
+            }
         }
 
         // 수동 조작 후 자유 탐색 상태로 전환하는 공통 처리
@@ -564,11 +594,13 @@
         // 우측 상단 나침반 버튼 클릭 시 정북(0도) + 2D 수직 평면(0도)으로 초기화
         function resetMapViewOrientation() {
             enterFreeExploreMode();
-            applyMapTransform(0, 0, false);
+            applyMapTransform(0, 0, false, 1);
         }
 
         // =========================================================================
         // 모바일(터치) + PC(마우스 - 구글 어스 스타일) 통합 지도 조작 핸들러
+        // - 두 손가락 핀치 줌 및 마우스 우클릭 드래그 줌은 GPU 스케일로 60fps 연속 처리 후
+        //   손을 뗄 때 1회만 Leaflet에 반영하여 불연속 깜빡임을 원천 제거
         // =========================================================================
         (function setupUniversalMapControls() {
             var viewport = document.getElementById('map-viewport');
@@ -602,9 +634,16 @@
                 var adjustedDy = dyScreen / tiltScaleY;
 
                 var rad = (-currentMapRotation * Math.PI) / 180;
-                var dxMap = dxScreen * Math.cos(rad) - adjustedDy * Math.sin(rad);
-                var dyMap = dxScreen * Math.sin(rad) + adjustedDy * Math.cos(rad);
+                var dxMap = (dxScreen * Math.cos(rad) - adjustedDy * Math.sin(rad)) / previewZoomScale;
+                var dyMap = (dxScreen * Math.sin(rad) + adjustedDy * Math.cos(rad)) / previewZoomScale;
                 map.panBy([-dxMap, -dyMap], { animate: false });
+            }
+
+            function clampGestureScale(proposedScale) {
+                var currentZ = map.getZoom();
+                var minScale = Math.pow(2, map.getMinZoom() - currentZ);
+                var maxScale = Math.pow(2, map.getMaxZoom() - currentZ);
+                return Math.max(minScale, Math.min(maxScale, proposedScale));
             }
 
             // 1. 모바일 터치 이벤트
@@ -621,9 +660,6 @@
                     lastTouchDist = getTouchDistance(e.touches[0], e.touches[1]);
                     lastCenterX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
                     lastCenterY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-                    if (!isSmoothZoomRunning) {
-                        targetZoomLevel = map.getZoom();
-                    }
                 }
             }, { passive: true });
 
@@ -652,6 +688,7 @@
                     var dx2 = currentCenterX - lastCenterX;
                     var dy2 = currentCenterY - lastCenterY;
 
+                    // 회전 각도 변화
                     var deltaAngle = currentAngle - lastTouchAngle;
                     if (deltaAngle > 180) deltaAngle -= 360;
                     if (deltaAngle < -180) deltaAngle += 360;
@@ -661,9 +698,11 @@
                         nextRotation = currentMapRotation + deltaAngle;
                     }
 
+                    // 핀치 배율 변화 (GPU 연속 스케일 적용 -> 깜빡임 제로)
                     var scaleRatio = (lastTouchDist > 10 && currentDist > 10) ? (currentDist / lastTouchDist) : 1;
-                    var zoomDelta = Math.log2(scaleRatio);
+                    var nextScale = clampGestureScale(previewZoomScale * scaleRatio);
 
+                    // 3D 기울기(Tilt) 판별 (민감도 0.10)
                     var isPinchingStrongly = Math.abs(scaleRatio - 1) > 0.035;
                     var nextTilt = currentMapTilt;
 
@@ -673,11 +712,7 @@
                         panMapByScreenDelta(dx2, dy2);
                     }
 
-                    applyMapTransform(nextRotation, nextTilt, true);
-
-                    if (Math.abs(zoomDelta) > 0.008) {
-                        setSmoothTargetZoom(targetZoomLevel + zoomDelta);
-                    }
+                    applyMapTransform(nextRotation, nextTilt, true, nextScale);
 
                     lastTouchAngle = currentAngle;
                     lastTouchDist = currentDist;
@@ -688,19 +723,23 @@
 
             viewport.addEventListener('touchend', function(e) {
                 if (e.touches.length === 0) {
+                    if (gestureMode === 'two') {
+                        commitGestureZoom();
+                    }
                     gestureMode = 'none';
                     var rotator = document.getElementById('map-rotator');
                     if (rotator) rotator.classList.remove('gesture-rotating');
                 } else if (e.touches.length === 1) {
+                    if (gestureMode === 'two') {
+                        commitGestureZoom();
+                    }
                     gestureMode = 'one';
                     lastSingleX = e.touches[0].clientX;
                     lastSingleY = e.touches[0].clientY;
-                    var rotator = document.getElementById('map-rotator');
-                    if (rotator) rotator.classList.remove('gesture-rotating');
                 }
             }, { passive: true });
 
-            // 2. PC 마우스 이벤트 (구글 어스 방식 + 부드러운 줌 보간)
+            // 2. PC 마우스 이벤트 (구글 어스 방식 + 무깜빡임 연속 줌)
             viewport.addEventListener('mousedown', function(e) {
                 if (e.target.closest('.floating-zoom') || e.target.closest('#nav-status-pill')) {
                     return;
@@ -723,9 +762,6 @@
                 } else if (e.button === 2) {
                     mouseMode = 'rightZoom';
                     viewport.classList.add('is-zooming');
-                    if (!isSmoothZoomRunning) {
-                        targetZoomLevel = map.getZoom();
-                    }
                 }
             });
 
@@ -742,10 +778,13 @@
                 } else if (mouseMode === 'middleTiltRotate') {
                     var nextRot = currentMapRotation + dx * 0.35;
                     var nextTilt = Math.max(0, Math.min(58, currentMapTilt - dy * 0.22));
-                    applyMapTransform(nextRot, nextTilt, true);
+                    applyMapTransform(nextRot, nextTilt, true, previewZoomScale);
                 } else if (mouseMode === 'rightZoom') {
-                    if (Math.abs(dy) > 0.2) {
-                        setSmoothTargetZoom(targetZoomLevel + dy * 0.015);
+                    // 마우스 오른쪽 버튼 드래그: GPU 연속 스케일로 부드럽게 확대/축소
+                    if (Math.abs(dy) > 0.1) {
+                        var zoomFactor = Math.pow(2, dy * 0.012);
+                        var nextScale = clampGestureScale(previewZoomScale * zoomFactor);
+                        applyMapTransform(currentMapRotation, currentMapTilt, true, nextScale);
                     }
                 }
 
@@ -755,6 +794,9 @@
 
             window.addEventListener('mouseup', function() {
                 if (mouseMode !== 'none') {
+                    if (mouseMode === 'rightZoom') {
+                        commitGestureZoom();
+                    }
                     mouseMode = 'none';
                     viewport.classList.remove('is-dragging', 'is-zooming');
                     var rotator = document.getElementById('map-rotator');
@@ -766,7 +808,7 @@
                 e.preventDefault();
             });
 
-            // 가운데 휠 스크롤: 프레임 보간을 통한 부드러운 줌 인/아웃 (깜빡임 없음)
+            // 가운데 휠 스크롤: 프레임 보간을 통한 부드러운 줌 인/아웃
             viewport.addEventListener('wheel', function(e) {
                 e.preventDefault();
                 enterFreeExploreMode();
@@ -814,7 +856,7 @@
         // 내비게이션 화면 갱신 (회전 + 현재 3D 기울기 유지 + 하단 중앙 고정)
         function updateNavigationCamera(zoomLevel, immediateMove) {
             if (!isNavMode || !userLatLng) return;
-            applyMapTransform(-currentHeading, currentMapTilt, !!immediateMove);
+            applyMapTransform(-currentHeading, currentMapTilt, !!immediateMove, 1);
             focusUserAtBottomCenter(userLatLng, zoomLevel, !!immediateMove);
         }
 
@@ -845,7 +887,7 @@
                 isNavMode = false;
                 var btn = document.getElementById('btn-my-loc');
                 if (btn) btn.classList.remove('nav-active');
-                applyMapTransform(0, 0, false);
+                applyMapTransform(0, 0, false, 1);
 
                 if (currentKmzLayer) {
                     document.getElementById('nav-status-text').innerText = '전체 경로 보기';
@@ -864,9 +906,10 @@
         // Leaflet 줌 이벤트 발생 시 라벨 역회전 보장
         map.on('zoomend', function() {
             var counterAngle = -currentMapRotation;
+            var invScale = 1 / previewZoomScale;
             document.querySelectorAll('.leaflet-tooltip.always-on-label').forEach(function(el) {
-                var baseTransform = el.style.transform.replace(/\s*rotate\([^)]*\)/g, '');
-                el.style.transform = baseTransform + ' rotate(' + counterAngle + 'deg)';
+                var baseTransform = el.style.transform.replace(/\s*(rotate|scale)\([^)]*\)/g, '');
+                el.style.transform = baseTransform + ' rotate(' + counterAngle + 'deg) scale(' + invScale + ')';
             });
             if (isNavMode && userLatLng) {
                 focusUserAtBottomCenter(userLatLng, map.getZoom(), true);
@@ -992,7 +1035,7 @@
             }
             parseLayersRecursively(rootLayer);
 
-            applyMapTransform(currentMapRotation, currentMapTilt, true);
+            applyMapTransform(currentMapRotation, currentMapTilt, true, 1);
         }
 
         // [공장위치 표기] 버튼 토글 (비밀번호: hjjin.12, 힌트: mail ID)
@@ -1059,7 +1102,7 @@
             var locBtn = document.getElementById('btn-my-loc');
             if (locBtn) locBtn.classList.remove('nav-active');
             document.getElementById('nav-status-text').innerText = '전체 경로 보기';
-            applyMapTransform(0, 0, false);
+            applyMapTransform(0, 0, false, 1);
 
             currentKmzLayer = L.kmzLayer().addTo(map);
             currentKmzLayer.on('load', function(e) {
