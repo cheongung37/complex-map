@@ -83,7 +83,7 @@
             width: 100%;
             position: relative;
             overflow: hidden;
-            background: #0f172a;
+            background: #1e293b;
             touch-action: none;
             perspective: 950px;
             perspective-origin: 50% 65%;
@@ -124,16 +124,18 @@
             flex-shrink: 0;
         }
 
-        /* 3D 기울기(rotateX) 및 회전(rotateZ) 컨테이너 */
+        /* 3D 기울기(rotateX) 및 회전(rotateZ) 컨테이너 (GPU 가속 및 깜빡임 방지) */
         #map-rotator {
             position: absolute;
-            width: 240vmax;
-            height: 240vmax;
+            width: 210vmax;
+            height: 210vmax;
             top: 50%;
             left: 50%;
-            transform: translate(-50%, -50%) rotateX(0deg) rotateZ(0deg);
+            transform: translate3d(-50%, -50%, 0) rotateX(0deg) rotateZ(0deg);
             transform-origin: 50% 50%;
-            transform-style: preserve-3d;
+            will-change: transform;
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
             transition: transform 0.2s ease-out;
         }
 
@@ -145,6 +147,16 @@
             width: 100%;
             height: 100%;
             background: #1e293b;
+        }
+
+        /* Leaflet 타일 깜빡임 방지 및 부드러운 전환 보정 */
+        .leaflet-tile-container img {
+            will-change: transform;
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+        }
+        .leaflet-fade-anim .leaflet-tile {
+            transition: opacity 0.18s linear;
         }
 
         /* 지도 회전 시 툴팁 글자가 거꾸로 뒤집히지 않도록 역회전 보정 */
@@ -386,8 +398,8 @@
 
         <!-- 회전 영향 받지 않는 화면 고정 컨트롤 (확대/축소 + 정북/2D 평면 정렬 버튼) -->
         <div class="floating-zoom">
-            <button onclick="map.zoomIn()" aria-label="확대">+</button>
-            <button onclick="map.zoomOut()" aria-label="축소">−</button>
+            <button onclick="smoothZoomStep(1)" aria-label="확대">+</button>
+            <button onclick="smoothZoomStep(-1)" aria-label="축소">−</button>
             <button onclick="resetMapViewOrientation()" aria-label="정북 및 2D 평면 정렬" title="정북·2D 정렬">
                 <i id="compass-needle-icon" class="fa-regular fa-compass" style="color:#e11d48;"></i>
             </button>
@@ -413,15 +425,21 @@
             attributionControl: false,
             dragging: false,
             touchZoom: false,
-            scrollWheelZoom: true,
+            scrollWheelZoom: false, // 커스텀 부드러운 휠 줌으로 대체
             doubleClickZoom: true,
             boxZoom: false,
-            zoomSnap: 0.1,
+            zoomAnimation: true,
+            fadeAnimation: true,
+            zoomSnap: 0.05,
             zoomDelta: 0.5
         }).setView([34.839686, 127.679494], 18);
 
+        // keepBuffer: 6, updateWhenZooming: false 로 설정하여 줌 도중 타일이 비어 깜빡이는 현상 방지
         L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
-            maxZoom: 20
+            maxZoom: 20,
+            keepBuffer: 6,
+            updateWhenZooming: false,
+            updateWhenIdle: true
         }).addTo(map);
 
         var overallKmzLayer = null;    // 공장 전체 마커 레이어 (overall.kmz)
@@ -433,15 +451,55 @@
         var prevLatLng = null;
         var gpsMarker = null;
         var gpsAccuracyCircle = null;
-        var hasInitialGpsSnap = false; // 첫 GPS 수신 시 즉시 하단 중앙 이동 처리 여부
+        var hasInitialGpsSnap = false;
 
         // 내비게이션 및 3D 시점 상태 변수
-        var isNavMode = true;        // 내 위치 추적 + 진행방향 위쪽 고정 모드
-        var currentHeading = 0;      // 0 ~ 360도 (북쪽=0)
-        var currentMapRotation = 0;  // Z축 회전각 (Yaw)
-        var currentMapTilt = 0;      // X축 3D 기울기각 (Pitch: 0도 = 수직 2D, 최대 58도 = 3D 조감도)
-        var currentSpeedKmh = 0;     // km/h
+        var isNavMode = true;
+        var currentHeading = 0;
+        var currentMapRotation = 0;
+        var currentMapTilt = 0;
+        var currentSpeedKmh = 0;
         var compassListenerAdded = false;
+
+        // 부드러운 연속 줌(Smooth Zoom) 보간 엔진
+        var targetZoomLevel = 18;
+        var isSmoothZoomRunning = false;
+
+        function startSmoothZoomLoop() {
+            if (isSmoothZoomRunning) return;
+            isSmoothZoomRunning = true;
+
+            function step() {
+                var currentZ = map.getZoom();
+                var diff = targetZoomLevel - currentZ;
+
+                if (Math.abs(diff) < 0.01) {
+                    map.setZoom(targetZoomLevel, { animate: false });
+                    isSmoothZoomRunning = false;
+                    return;
+                }
+
+                // 매 프레임마다 목표 줌으로 28%씩 부드럽게 보간 이동 (깜빡임 방지)
+                var nextZ = currentZ + diff * 0.28;
+                map.setZoom(nextZ, { animate: false });
+                requestAnimationFrame(step);
+            }
+            requestAnimationFrame(step);
+        }
+
+        function setSmoothTargetZoom(newZoom) {
+            var minZ = map.getMinZoom();
+            var maxZ = map.getMaxZoom();
+            targetZoomLevel = Math.max(minZ, Math.min(maxZ, newZoom));
+            startSmoothZoomLoop();
+        }
+
+        function smoothZoomStep(delta) {
+            if (!isSmoothZoomRunning) {
+                targetZoomLevel = map.getZoom();
+            }
+            setSmoothTargetZoom(targetZoomLevel + delta);
+        }
 
         // 두 좌표 간 방위각 계산 (도 단위)
         function calculateBearing(lat1, lon1, lat2, lon2) {
@@ -455,7 +513,7 @@
             return (brng + 360) % 360;
         }
 
-        // 각도 최단 경로 보간 (359도 -> 1도 넘어갈 때 360도 역회전 방지)
+        // 각도 최단 경로 보간
         function normalizeRotation(targetAngle, currentAngle) {
             var diff = ((targetAngle - currentAngle + 540) % 360) - 180;
             return currentAngle + diff;
@@ -475,16 +533,14 @@
                 } else {
                     rotator.classList.remove('gesture-rotating');
                 }
-                rotator.style.transform = 'translate(-50%, -50%) rotateX(' + currentMapTilt + 'deg) rotateZ(' + currentMapRotation + 'deg)';
+                rotator.style.transform = 'translate3d(-50%, -50%, 0) rotateX(' + currentMapTilt + 'deg) rotateZ(' + currentMapRotation + 'deg)';
             }
 
-            // 우측 상단 나침반 아이콘도 현재 회전각 동기화
             var needle = document.getElementById('compass-needle-icon');
             if (needle) {
                 needle.style.transform = 'rotate(' + currentMapRotation + 'deg)';
             }
 
-            // 지도 위의 마커 배지와 텍스트 라벨이 정방향으로 읽히도록 역회전
             var counterAngle = -currentMapRotation;
             document.querySelectorAll('.custom-badge-icon').forEach(function(el) {
                 el.style.transform = 'rotate(' + counterAngle + 'deg)';
@@ -513,10 +569,6 @@
 
         // =========================================================================
         // 모바일(터치) + PC(마우스 - 구글 어스 스타일) 통합 지도 조작 핸들러
-        // - PC 마우스 좌클릭 드래그: 회전·3D 기울기가 보정된 지도 이동
-        // - PC 마우스 가운데 휠 스크롤: 줌 인/아웃
-        // - PC 마우스 가운데 휠 클릭 후 드래그: 상하(3D 원근 기울기), 좌우(평면 회전)
-        // - PC 마우스 우클릭 후 드래그: 줌 인/아웃 (구글 어스 방식: 아래로 드래그=확대, 위로 드래그=축소)
         // =========================================================================
         (function setupUniversalMapControls() {
             var viewport = document.getElementById('map-viewport');
@@ -569,6 +621,9 @@
                     lastTouchDist = getTouchDistance(e.touches[0], e.touches[1]);
                     lastCenterX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
                     lastCenterY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+                    if (!isSmoothZoomRunning) {
+                        targetZoomLevel = map.getZoom();
+                    }
                 }
             }, { passive: true });
 
@@ -620,8 +675,8 @@
 
                     applyMapTransform(nextRotation, nextTilt, true);
 
-                    if (Math.abs(zoomDelta) > 0.01) {
-                        map.setZoom(map.getZoom() + zoomDelta, { animate: false });
+                    if (Math.abs(zoomDelta) > 0.008) {
+                        setSmoothTargetZoom(targetZoomLevel + zoomDelta);
                     }
 
                     lastTouchAngle = currentAngle;
@@ -645,13 +700,12 @@
                 }
             }, { passive: true });
 
-            // 2. PC 마우스 이벤트 (구글 어스 방식)
+            // 2. PC 마우스 이벤트 (구글 어스 방식 + 부드러운 줌 보간)
             viewport.addEventListener('mousedown', function(e) {
                 if (e.target.closest('.floating-zoom') || e.target.closest('#nav-status-pill')) {
                     return;
                 }
 
-                // 가운데 휠 클릭 시 브라우저 기본 오토스크롤 아이콘 방지
                 if (e.button === 1) {
                     e.preventDefault();
                 }
@@ -661,17 +715,17 @@
                 lastMouseY = e.clientY;
 
                 if (e.button === 0) {
-                    // 좌클릭: 지도 이동
                     mouseMode = 'pan';
                     viewport.classList.add('is-dragging');
                 } else if (e.button === 1) {
-                    // 가운데 휠 누르고 드래그: 3D 기울기(상하) + 회전(좌우)
                     mouseMode = 'middleTiltRotate';
                     viewport.classList.add('is-dragging');
                 } else if (e.button === 2) {
-                    // 우클릭 누르고 드래그: 줌 인/아웃
                     mouseMode = 'rightZoom';
                     viewport.classList.add('is-zooming');
+                    if (!isSmoothZoomRunning) {
+                        targetZoomLevel = map.getZoom();
+                    }
                 }
             });
 
@@ -686,15 +740,12 @@
                         panMapByScreenDelta(dx, dy);
                     }
                 } else if (mouseMode === 'middleTiltRotate') {
-                    // 휠 버튼을 누른 채 위로 밀면 3D 기울기 증가, 아래로 당기면 평면 복귀 / 좌우 이동 시 회전
                     var nextRot = currentMapRotation + dx * 0.35;
                     var nextTilt = Math.max(0, Math.min(58, currentMapTilt - dy * 0.22));
                     applyMapTransform(nextRot, nextTilt, true);
                 } else if (mouseMode === 'rightZoom') {
-                    // 구글 어스식 우클릭 드래그 줌: 아래로 당기면 확대(+), 위로 밀면 축소(-)
                     if (Math.abs(dy) > 0.2) {
-                        var zoomChange = dy * 0.015;
-                        map.setZoom(map.getZoom() + zoomChange, { animate: false });
+                        setSmoothTargetZoom(targetZoomLevel + dy * 0.015);
                     }
                 }
 
@@ -711,15 +762,20 @@
                 }
             });
 
-            // 지도 영역 우클릭 메뉴 방지
             viewport.addEventListener('contextmenu', function(e) {
                 e.preventDefault();
             });
 
-            // 가운데 휠 스크롤: 줌 인/아웃
-            viewport.addEventListener('wheel', function() {
+            // 가운데 휠 스크롤: 프레임 보간을 통한 부드러운 줌 인/아웃 (깜빡임 없음)
+            viewport.addEventListener('wheel', function(e) {
+                e.preventDefault();
                 enterFreeExploreMode();
-            }, { passive: true });
+                if (!isSmoothZoomRunning) {
+                    targetZoomLevel = map.getZoom();
+                }
+                var wheelStep = e.deltaY < 0 ? 0.65 : -0.65;
+                setSmoothTargetZoom(targetZoomLevel + wheelStep);
+            }, { passive: false });
         })();
 
         // 내 위치 마커 내부 화살표 방향 업데이트
@@ -773,6 +829,7 @@
             if (userLatLng) {
                 document.getElementById('nav-status-text').innerText = '내비 추적 중 (누르면 전체보기)';
                 var targetZoom = map.getZoom() < 17 ? 18 : map.getZoom();
+                targetZoomLevel = targetZoom;
                 updateNavigationCamera(targetZoom, true);
             } else {
                 document.getElementById('nav-status-text').innerText = 'GPS 위치 수신 중...';
@@ -1087,6 +1144,7 @@
                 document.getElementById('nav-status-text').innerText = '내비 추적 중 (누르면 전체보기)';
                 if (!hasInitialGpsSnap) {
                     hasInitialGpsSnap = true;
+                    targetZoomLevel = 18;
                     updateNavigationCamera(18, true);
                 } else {
                     updateNavigationCamera(null, false);
