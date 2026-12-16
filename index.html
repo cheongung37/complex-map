@@ -390,7 +390,8 @@
             maxZoom: 20
         }).addTo(map);
 
-        var currentKmzLayer = null;
+        var overallKmzLayer = null; // 상시 표시되는 공장 전체 마커 레이어 (overall.kmz)
+        var currentKmzLayer = null; // 선택된 경로 레이어
         var userLatLng = null;
         var prevLatLng = null;
         var gpsMarker = null;
@@ -429,7 +430,7 @@
                 rotator.style.transform = 'translate(-50%, -50%) rotate(' + currentMapRotation + 'deg)';
             }
 
-            // 지도 위의 마커 배지와 텍스트 라벨이 항상 정방향으로 읽히도록 역회전
+            // 지도 위의 모든 마커 배지와 텍스트 라벨이 항상 정방향으로 읽히도록 역회전
             var counterAngle = -currentMapRotation;
             document.querySelectorAll('.custom-badge-icon').forEach(function(el) {
                 el.style.transform = 'rotate(' + counterAngle + 'deg)';
@@ -605,6 +606,58 @@
             });
         }
 
+        // KMZ 레이어 내부 마커에 아이콘 및 상시 이름표 적용 (공통 함수)
+        function styleKmzMarkers(rootLayer) {
+            function parseLayersRecursively(layer) {
+                if (typeof layer.eachLayer === 'function') {
+                    layer.eachLayer(parseLayersRecursively);
+                } else if (layer instanceof L.Marker || (typeof layer.getLatLng === 'function' && !layer.getBounds)) {
+                    try {
+                        var labelText = '';
+                        if (layer.feature && layer.feature.properties && layer.feature.properties.name) {
+                            labelText = layer.feature.properties.name;
+                        } else if (layer.options && layer.options.title) {
+                            labelText = layer.options.title;
+                        }
+
+                        if (labelText) {
+                            var hasEmbeddedIcon = layer.options && layer.options.icon && layer.options.icon.options &&
+                                layer.options.icon.options.iconUrl && layer.options.icon.options.iconUrl.indexOf('data:image') === 0;
+                            if (!hasEmbeddedIcon && typeof layer.setIcon === 'function') {
+                                layer.setIcon(createStyledIcon(labelText));
+                            }
+
+                            layer.bindTooltip(labelText, {
+                                permanent: true,
+                                direction: 'bottom',
+                                className: 'always-on-label',
+                                offset: [0, 6]
+                            }).openTooltip();
+                        }
+                    } catch (err) {
+                        console.error("마커 이름표 처리 중 오류:", err);
+                    }
+                }
+            }
+            parseLayersRecursively(rootLayer);
+
+            if (isNavMode) {
+                applyMapRotation(-currentHeading);
+            }
+        }
+
+        // 상시 표시 공장 마커 로드 (overall.kmz)
+        function loadOverallMarkers() {
+            if (overallKmzLayer) {
+                map.removeLayer(overallKmzLayer);
+            }
+            overallKmzLayer = L.kmzLayer().addTo(map);
+            overallKmzLayer.on('load', function(e) {
+                styleKmzMarkers(e.layer);
+            });
+            overallKmzLayer.load('overall.kmz');
+        }
+
         // 경로 로드 (내비게이션 모드 활성 상태면 내비 화면 유지, 아니면 전체 경로 표시)
         function loadRoute(fileName, btnElement) {
             var buttons = document.querySelectorAll('.btn-dest');
@@ -634,42 +687,7 @@
                     }
                 }
 
-                function parseLayersRecursively(layer) {
-                    if (typeof layer.eachLayer === 'function') {
-                        layer.eachLayer(parseLayersRecursively);
-                    } else if (layer instanceof L.Marker || (typeof layer.getLatLng === 'function' && !layer.getBounds)) {
-                        try {
-                            var labelText = '';
-                            if (layer.feature && layer.feature.properties && layer.feature.properties.name) {
-                                labelText = layer.feature.properties.name;
-                            } else if (layer.options && layer.options.title) {
-                                labelText = layer.options.title;
-                            }
-
-                            if (labelText) {
-                                var hasEmbeddedIcon = layer.options && layer.options.icon && layer.options.icon.options &&
-                                    layer.options.icon.options.iconUrl && layer.options.icon.options.iconUrl.indexOf('data:image') === 0;
-                                if (!hasEmbeddedIcon && typeof layer.setIcon === 'function') {
-                                    layer.setIcon(createStyledIcon(labelText));
-                                }
-
-                                layer.bindTooltip(labelText, {
-                                    permanent: true,
-                                    direction: 'bottom',
-                                    className: 'always-on-label',
-                                    offset: [0, 6]
-                                }).openTooltip();
-                            }
-                        } catch (err) {
-                            console.error("마커 이름표 처리 중 오류:", err);
-                        }
-                    }
-                }
-                parseLayersRecursively(e.layer);
-
-                if (isNavMode) {
-                    applyMapRotation(-currentHeading);
-                }
+                styleKmzMarkers(e.layer);
             });
             
             currentKmzLayer.load(fileName);
@@ -753,6 +771,10 @@
         startCompassListener();
 
         window.onload = function() {
+            // 1. 공장 전체 위치 마커(overall.kmz) 상시 로드
+            loadOverallMarkers();
+
+            // 2. 기본 경로(물류팀) 로드
             setTimeout(function() {
                 var initialBtn = document.getElementById('btn-logistics');
                 if (initialBtn) {
