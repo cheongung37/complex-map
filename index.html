@@ -698,7 +698,7 @@
             overallKmzLayer.load('overall.kmz');
         }
 
-        // 이동경로 토글 (비밀번호 없이 활성화/비활성화)
+        // 이동경로 토글: 활성화 시 해당 경로 위치로 이동, 비활성화 시 현재 화면 그대로 유지
         function toggleRoute(fileName, btnElement) {
             var isAlreadyActive = (btnElement && btnElement.classList.contains('active')) && (activeRouteFile === fileName);
 
@@ -711,7 +711,7 @@
                 currentKmzLayer = null;
             }
 
-            // 1. 이미 활성화된 버튼을 다시 누른 경우 -> 비활성화 상태로 종료
+            // 1. 이미 활성화된 버튼을 다시 누른 경우 -> 비활성화만 하고 보고 있던 화면(중심·줌·각도) 그대로 유지
             if (isAlreadyActive) {
                 activeRouteFile = null;
                 if (!isNavMode) {
@@ -720,27 +720,21 @@
                 return;
             }
 
-            // 2. 새 경로 활성화
+            // 2. 새 경로 활성화 -> 해당 경로 위치로 즉시 이동 (내 위치 추적 모드는 해제)
             activeRouteFile = fileName;
             if (btnElement) btnElement.classList.add('active');
 
-            if (!isNavMode) {
-                var locBtn = document.getElementById('btn-my-loc');
-                if (locBtn) locBtn.classList.remove('nav-active');
-                document.getElementById('nav-status-text').innerText = '전체 경로 보기';
-                applyMapRotation(0);
-            }
+            isNavMode = false;
+            var locBtn = document.getElementById('btn-my-loc');
+            if (locBtn) locBtn.classList.remove('nav-active');
+            document.getElementById('nav-status-text').innerText = '전체 경로 보기';
+            applyMapRotation(0);
 
             currentKmzLayer = L.kmzLayer().addTo(map);
             currentKmzLayer.on('load', function(e) {
-                if (isNavMode && userLatLng) {
-                    var targetZoom = map.getZoom() < 17 ? 18 : map.getZoom();
-                    updateNavigationCamera(targetZoom);
-                } else {
-                    var bounds = e.layer.getBounds();
-                    if (bounds && bounds.isValid()) {
-                        map.fitBounds(bounds, { padding: [120, 120] });
-                    }
+                var bounds = e.layer.getBounds();
+                if (bounds && bounds.isValid()) {
+                    map.fitBounds(bounds, { padding: [120, 120] });
                 }
 
                 styleKmzMarkers(e.layer);
