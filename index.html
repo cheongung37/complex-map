@@ -349,7 +349,7 @@
             <h1>사내 길 안내</h1>
         </div>
         <div class="control-area">
-            <button id="btn-my-loc" onclick="activateNavigationMode()" class="btn-mini btn-loc" title="내 위치">
+            <button id="btn-my-loc" onclick="activateNavigationMode()" class="btn-mini btn-loc nav-active" title="내 위치">
                 <i class="fa-solid fa-location-arrow"></i> 내 위치
             </button>
             <button id="btn-overall" onclick="toggleOverallMarkers(this)" class="btn-mini btn-overall" title="공장위치 표기">
@@ -393,7 +393,7 @@
 
         <div id="nav-status-pill" onclick="toggleOverviewOrNav()">
             <i class="fa-solid fa-compass" style="color:#0284c7;"></i>
-            <span id="nav-status-text">전체 경로 보기</span>
+            <span id="nav-status-text">GPS 위치 수신 중...</span>
         </div>
     </div>
 
@@ -413,7 +413,7 @@
             boxZoom: true,
             zoomSnap: 0.1,
             zoomDelta: 0.5
-        }).setView([34.839686, 127.679494], 16);
+        }).setView([34.839686, 127.679494], 18);
 
         L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
             maxZoom: 20
@@ -428,9 +428,10 @@
         var prevLatLng = null;
         var gpsMarker = null;
         var gpsAccuracyCircle = null;
+        var hasInitialGpsSnap = false; // 첫 GPS 수신 시 즉시 하단 중앙 이동 처리 여부
 
-        // 내비게이션 및 3D 시점 상태 변수
-        var isNavMode = false;       // 내 위치 추적 + 진행방향 위쪽 고정 모드
+        // 내비게이션 및 3D 시점 상태 변수 (첫 화면부터 '내 위치' 내비 추적 활성화)
+        var isNavMode = true;        // 내 위치 추적 + 진행방향 위쪽 고정 모드
         var currentHeading = 0;      // 0 ~ 360도 (북쪽=0)
         var currentMapRotation = 0;  // Z축 회전각 (Yaw)
         var currentMapTilt = 0;      // X축 3D 기울기각 (Pitch: 0도 = 수직 2D, 최대 58도 = 3D 조감도)
@@ -644,15 +645,12 @@
             }
         }
 
-        // 내 위치를 화면의 '아래쪽 중앙(하단에서 약 18% 지점)'에 배치하는 중심 좌표 계산
+        // 내 위치를 화면의 '아래쪽 중앙'에 배치하는 중심 좌표 계산
         function focusUserAtBottomCenter(latlng, zoomLevel, immediateMove) {
             var z = zoomLevel || map.getZoom();
             var viewport = document.getElementById('map-viewport');
             var viewHeight = viewport ? viewport.clientHeight : window.innerHeight;
 
-            // 화면 정중앙(50%)에서 아래쪽 약 18~20% 위치로 내리려면
-            // 화면 높이의 약 32% 만큼 진행 방향 앞쪽을 지도 중심으로 잡음
-            // (3D 기울기 적용 시 원근 압축 비율을 반영해 하단 이탈 방지)
             var tiltRad = (currentMapTilt * Math.PI) / 180;
             var tiltFactor = Math.max(0.75, Math.cos(tiltRad * 0.6));
             var forwardOffsetPx = viewHeight * 0.32 * tiltFactor;
@@ -679,20 +677,23 @@
             focusUserAtBottomCenter(userLatLng, zoomLevel, !!immediateMove);
         }
 
-        // [내 위치] 버튼 클릭 시 내비게이션 모드 활성화 (내 위치를 즉시 화면 아래쪽 중앙으로 배치)
-        function activateNavigationMode() {
+        // [내 위치] 버튼 클릭 또는 초기 진입 시 내비게이션 모드 활성화
+        function activateNavigationMode(silentWait) {
             requestCompassPermission();
             isNavMode = true;
 
             var btn = document.getElementById('btn-my-loc');
             if (btn) btn.classList.add('nav-active');
-            document.getElementById('nav-status-text').innerText = '내비 추적 중 (누르면 전체보기)';
 
             if (userLatLng) {
+                document.getElementById('nav-status-text').innerText = '내비 추적 중 (누르면 전체보기)';
                 var targetZoom = map.getZoom() < 17 ? 18 : map.getZoom();
                 updateNavigationCamera(targetZoom, true);
             } else {
-                alert("GPS 위치 정보를 수신 중입니다. 잠시만 기다려 주세요.");
+                document.getElementById('nav-status-text').innerText = 'GPS 위치 수신 중...';
+                if (!silentWait) {
+                    alert("GPS 위치 정보를 수신 중입니다. 잠시만 기다려 주세요.");
+                }
             }
         }
 
@@ -714,7 +715,7 @@
                     document.getElementById('nav-status-text').innerText = '경로 미선택 (누르면 내비 추적)';
                 }
             } else {
-                activateNavigationMode();
+                activateNavigationMode(false);
             }
         }
 
@@ -728,7 +729,6 @@
                 var baseTransform = el.style.transform.replace(/\s*rotate\([^)]*\)/g, '');
                 el.style.transform = baseTransform + ' rotate(' + counterAngle + 'deg)';
             });
-            // 내비게이션 추적 상태에서 +/- 버튼으로 줌 조절 시 내 위치가 계속 하단 중앙에 유지되도록 보정
             if (isNavMode && userLatLng) {
                 focusUserAtBottomCenter(userLatLng, map.getZoom(), true);
             }
@@ -1002,7 +1002,13 @@
             }
 
             if (isNavMode) {
-                updateNavigationCamera(null, false);
+                document.getElementById('nav-status-text').innerText = '내비 추적 중 (누르면 전체보기)';
+                if (!hasInitialGpsSnap) {
+                    hasInitialGpsSnap = true;
+                    updateNavigationCamera(18, true);
+                } else {
+                    updateNavigationCamera(null, false);
+                }
             }
         });
 
@@ -1013,13 +1019,8 @@
         startCompassListener();
 
         window.onload = function() {
-            // 기본 경로(물류팀) 로드
-            setTimeout(function() {
-                var initialBtn = document.getElementById('btn-logistics');
-                if (initialBtn) {
-                    toggleRoute('logistics.kmz', initialBtn);
-                }
-            }, 500);
+            // 첫 화면 진입 시 '내 위치' 내비게이션 모드로 시작
+            activateNavigationMode(true);
         };
     </script>
 </body>
