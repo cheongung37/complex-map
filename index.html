@@ -73,6 +73,7 @@
         .btn-overall { background-color: #f8fafc; color: #475569; border: 1px solid #cbd5e1; }
         .btn-overall.active { background-color: #059669; color: #fff; border-color: #059669; box-shadow: 0 2px 6px rgba(5, 150, 105, 0.35); }
 
+        /* 이동경로 토글 버튼 */
         .btn-dest { background-color: #fff; color: #64748b; border: 1px solid #e2e8f0; }
         .btn-dest.active { background-color: #2563eb; color: #fff; border-color: #2563eb; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3); }
 
@@ -345,11 +346,11 @@
             <button id="btn-overall" onclick="toggleOverallMarkers(this)" class="btn-mini btn-overall" title="공장위치 표기">
                 <i class="fa-solid fa-industry"></i> 공장위치 표기
             </button>
-            <button id="btn-logistics" onclick="loadRoute('logistics.kmz', this)" class="btn-mini btn-dest">물류팀</button>
-            <button id="btn-bpa" onclick="loadRoute('bpa.kmz', this)" class="btn-mini btn-dest">여수 BPA</button>
-            <button id="btn-pc" onclick="loadRoute('pc.kmz', this)" class="btn-mini btn-dest">여수 PC</button>
-            <button id="btn-ds-main" onclick="loadRoute('D_main_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(정문)</button>
-            <button id="btn-ds-south" onclick="loadRoute('D_south_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(남문)</button>
+            <button id="btn-logistics" onclick="toggleRoute('logistics.kmz', this)" class="btn-mini btn-dest">물류팀</button>
+            <button id="btn-bpa" onclick="toggleRoute('bpa.kmz', this)" class="btn-mini btn-dest">여수 BPA</button>
+            <button id="btn-pc" onclick="toggleRoute('pc.kmz', this)" class="btn-mini btn-dest">여수 PC</button>
+            <button id="btn-ds-main" onclick="toggleRoute('D_main_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(정문)</button>
+            <button id="btn-ds-south" onclick="toggleRoute('D_south_gate_to_production_group_office.kmz', this)" class="btn-mini btn-dest">대산(남문)</button>
         </div>
     </div>
 
@@ -397,10 +398,11 @@
             maxZoom: 20
         }).addTo(map);
 
-        var overallKmzLayer = null;   // 공장 전체 마커 레이어 (overall.kmz)
-        var isOverallActive = false;  // 공장위치 표기 활성화 여부
+        var overallKmzLayer = null;    // 공장 전체 마커 레이어 (overall.kmz)
+        var isOverallActive = false;   // 공장위치 표기 활성화 여부
         var isOverallUnlocked = false; // 비밀번호 인증 완료 여부
-        var currentKmzLayer = null;   // 선택된 경로 레이어
+        var currentKmzLayer = null;    // 선택된 경로 레이어
+        var activeRouteFile = null;    // 현재 활성화된 경로 파일명
         var userLatLng = null;
         var prevLatLng = null;
         var gpsMarker = null;
@@ -507,14 +509,16 @@
                 isNavMode = false;
                 var btn = document.getElementById('btn-my-loc');
                 if (btn) btn.classList.remove('nav-active');
-                document.getElementById('nav-status-text').innerText = '전체 경로 보기';
                 applyMapRotation(0);
 
                 if (currentKmzLayer) {
+                    document.getElementById('nav-status-text').innerText = '전체 경로 보기';
                     var bounds = currentKmzLayer.getBounds();
                     if (bounds && bounds.isValid()) {
                         map.fitBounds(bounds, { padding: [120, 120] });
                     }
+                } else {
+                    document.getElementById('nav-status-text').innerText = '경로 미선택 (누르면 내비 추적)';
                 }
             } else {
                 activateNavigationMode();
@@ -672,7 +676,7 @@
             if (!isOverallUnlocked) {
                 var inputPw = prompt("비밀번호를 입력하세요.\n(힌트: mail ID)");
                 if (inputPw === null) {
-                    return; // 취소 클릭 시
+                    return;
                 }
                 if (inputPw.trim() !== "hjjin.12") {
                     alert("비밀번호가 일치하지 않습니다.");
@@ -694,10 +698,30 @@
             overallKmzLayer.load('overall.kmz');
         }
 
-        // 경로 로드 (내비게이션 모드 활성 상태면 내비 화면 유지, 아니면 전체 경로 표시)
-        function loadRoute(fileName, btnElement) {
+        // 이동경로 토글 (비밀번호 없이 활성화/비활성화)
+        function toggleRoute(fileName, btnElement) {
+            var isAlreadyActive = (btnElement && btnElement.classList.contains('active')) && (activeRouteFile === fileName);
+
+            // 모든 경로 버튼 비활성화 및 기존 경로 레이어 제거
             var buttons = document.querySelectorAll('.btn-dest');
             buttons.forEach(function(b) { b.classList.remove('active'); });
+
+            if (currentKmzLayer) {
+                map.removeLayer(currentKmzLayer);
+                currentKmzLayer = null;
+            }
+
+            // 1. 이미 활성화된 버튼을 다시 누른 경우 -> 비활성화 상태로 종료
+            if (isAlreadyActive) {
+                activeRouteFile = null;
+                if (!isNavMode) {
+                    document.getElementById('nav-status-text').innerText = '경로 미선택 (누르면 내비 추적)';
+                }
+                return;
+            }
+
+            // 2. 새 경로 활성화
+            activeRouteFile = fileName;
             if (btnElement) btnElement.classList.add('active');
 
             if (!isNavMode) {
@@ -705,10 +729,6 @@
                 if (locBtn) locBtn.classList.remove('nav-active');
                 document.getElementById('nav-status-text').innerText = '전체 경로 보기';
                 applyMapRotation(0);
-            }
-
-            if (currentKmzLayer) {
-                map.removeLayer(currentKmzLayer);
             }
 
             currentKmzLayer = L.kmzLayer().addTo(map);
@@ -807,11 +827,11 @@
         startCompassListener();
 
         window.onload = function() {
-            // 기본 경로(물류팀) 로드 (overall.kmz는 '공장위치 표기' 버튼 활성화 시 표시)
+            // 기본 경로(물류팀) 로드
             setTimeout(function() {
                 var initialBtn = document.getElementById('btn-logistics');
                 if (initialBtn) {
-                    loadRoute('logistics.kmz', initialBtn);
+                    toggleRoute('logistics.kmz', initialBtn);
                 }
             }, 500);
         };
