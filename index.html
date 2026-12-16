@@ -420,7 +420,7 @@
     <script src="https://unpkg.com/leaflet-kmz@latest/dist/leaflet-kmz.js"></script>
     
     <script>
-        var KMZ_CACHE_VERSION = '20261216';
+        var KMZ_CACHE_VERSION = '20261217';
 
         function withCacheBust(fileName) {
             return fileName + (fileName.indexOf('?') === -1 ? '?v=' : '&v=') + KMZ_CACHE_VERSION;
@@ -449,7 +449,7 @@
 
         var overallKmzLayer = null;
         var isOverallActive = false;
-        var isOverallUnlocked = false;
+        var decryptedOverallBuffer = null; // 현재 세션 동안 복호화된 KMZ 버퍼 보관 (재입력 방지, 새로고침 시 초기화)
         var currentKmzLayer = null;
         var activeRouteFile = null;
         var routeLoadToken = 0;
@@ -473,7 +473,7 @@
         // 내비게이션 및 3D 시점 상태 변수
         var isNavMode = true;
         var currentHeading = 0;
-        var hasDrivenOnce = false;     // 한 번이라도 주행이 감지되었는지 여부 (정차 시 마지막 주행 방향 잠금용)
+        var hasDrivenOnce = false;
         var currentMapRotation = 0;
         var currentMapTilt = 0;
         var previewZoomScale = 1;
@@ -483,7 +483,6 @@
         var compassListenerAdded = false;
         var wheelCommitTimer = null;
 
-        // 줌 초점(마우스 커서 / 두 손가락 중심점 / 하단 중앙 내 위치) 좌표 저장
         var zoomFocalClientX = null;
         var zoomFocalClientY = null;
 
@@ -686,9 +685,7 @@
             applyMapTransform(0, 0, false, 1);
         }
 
-        // =========================================================================
         // 모바일(터치) + 노트북/PC(마우스 & 터치패드 핀치) 통합 지도 조작 핸들러
-        // =========================================================================
         (function setupUniversalMapControls() {
             var viewport = document.getElementById('map-viewport');
             if (!viewport) return;
@@ -965,7 +962,7 @@
         function activateNavigationMode(silentWait) {
             requestCompassPermission();
             isNavMode = true;
-            hasDrivenOnce = false; // 내 위치 버튼 재클릭 시 초기 출발 방향을 다시 잡을 수 있도록 리셋
+            hasDrivenOnce = false;
 
             var btn = document.getElementById('btn-my-loc');
             if (btn) btn.classList.add('nav-active');
@@ -1022,9 +1019,7 @@
             }
         });
 
-        // 스마트폰 나침반 센서 연결:
-        // 한 번이라도 주행을 시작한 뒤(hasDrivenOnce === true)에는 정지하더라도
-        // 나침반 자기장 간섭으로 지도가 거꾸로 뒤집히지 않도록 마지막 주행 방향을 잠금 유지
+        // 스마트폰 나침반 센서 연결 (주행 시작 후 정지 시에는 마지막 주행 방향 잠금 유지)
         function startCompassListener() {
             if (compassListenerAdded) return;
             compassListenerAdded = true;
@@ -1070,7 +1065,6 @@
             }
         }
 
-        // 화면 회전(가로모드 전환) 시 내 위치 하단 중앙 비율 즉시 재정렬
         window.addEventListener('resize', function() {
             map.invalidateSize();
             if (isNavMode && userLatLng) {
@@ -1108,7 +1102,6 @@
             });
         }
 
-        // KMZ 레이어 내부 마커에 아이콘 및 상시 이름표 적용 후 DOM 캐시 갱신
         function styleKmzMarkers(rootLayer) {
             function parseLayersRecursively(layer) {
                 if (typeof layer.eachLayer === 'function') {
@@ -1147,8 +1140,68 @@
             applyMapTransform(currentMapRotation, currentMapTilt, true, 1);
         }
 
-        // [공장위치 표기] 버튼 토글 (비밀번호: hjjin.12, 힌트: mail ID)
-        function toggleOverallMarkers(btnElement) {
+        // AES-256-GCM 암호화 파일(.enc) 메모리 복호화 함수 (비밀번호 평문 저장 없음)
+        async function decryptEncBuffer(encArrayBuffer, password) {
+            var bytes = new Uint8Array(encArrayBuffer);
+            if (bytes.byteLength <= 28) {
+                throw new Error('암호화 파일 형식이 올바르지 않습니다.');
+            }
+            var salt = bytes.slice(0, 16);
+            var iv = bytes.slice(16, 28);
+            var ciphertext = bytes.slice(28);
+
+            var enc = new TextEncoder();
+            var keyMaterial = await crypto.subtle.importKey(
+                'raw',
+                enc.encode(password),
+                { name: 'PBKDF2' },
+                false,
+                ['deriveKey']
+            );
+            var aesKey = await crypto.subtle.deriveKey(
+                {
+                    name: 'PBKDF2',
+                    salt: salt,
+                    iterations: 100000,
+                    hash: 'SHA-256'
+                },
+                keyMaterial,
+                { name: 'AES-GCM', length: 256 },
+                false,
+                ['decrypt']
+            );
+
+            return await crypto.subtle.decrypt(
+                { name: 'AES-GCM', iv: iv },
+                aesKey,
+                ciphertext
+            );
+        }
+
+        // 복호화된 KMZ 버퍼를 지도에 렌더링
+        function mountDecryptedOverallLayer(plainBuffer, currentToken) {
+            if (overallKmzLayer) {
+                map.removeLayer(overallKmzLayer);
+            }
+            var blob = new Blob([plainBuffer], { type: 'application/vnd.google-earth.kmz' });
+            var blobUrl = URL.createObjectURL(blob);
+
+            var newOverallLayer = L.kmzLayer().addTo(map);
+            overallKmzLayer = newOverallLayer;
+
+            newOverallLayer.on('load', function(e) {
+                URL.revokeObjectURL(blobUrl); // 로드 완료 즉시 임시 메모리 URL 폐기
+                if (currentToken !== overallLoadToken || !isOverallActive) {
+                    map.removeLayer(newOverallLayer);
+                    return;
+                }
+                styleKmzMarkers(e.layer);
+            });
+            newOverallLayer.load(blobUrl);
+        }
+
+        // [공장위치 표기] 버튼 토글 (overall.kmz.enc 실시간 복호화)
+        async function toggleOverallMarkers(btnElement) {
             overallLoadToken++;
             var currentToken = overallLoadToken;
 
@@ -1163,35 +1216,47 @@
                 return;
             }
 
-            if (!isOverallUnlocked) {
-                var inputPw = prompt("비밀번호를 입력하세요.\n(힌트: mail ID)");
-                if (inputPw === null) {
-                    return;
-                }
-                if (inputPw.trim() !== "hjjin.12") {
-                    alert("비밀번호가 일치하지 않습니다.");
-                    return;
-                }
-                isOverallUnlocked = true;
+            // 이미 현재 세션에서 복호화 성공한 경우 재입력 없이 바로 표시
+            if (decryptedOverallBuffer) {
+                isOverallActive = true;
+                if (btnElement) btnElement.classList.add('active');
+                mountDecryptedOverallLayer(decryptedOverallBuffer, currentToken);
+                return;
             }
 
-            isOverallActive = true;
-            if (btnElement) btnElement.classList.add('active');
-
-            if (overallKmzLayer) {
-                map.removeLayer(overallKmzLayer);
+            if (!window.crypto || !window.crypto.subtle) {
+                alert("보안 복호화 기능은 HTTPS 환경(GitHub Pages)에서만 작동합니다.");
+                return;
             }
-            var newOverallLayer = L.kmzLayer().addTo(map);
-            overallKmzLayer = newOverallLayer;
 
-            newOverallLayer.on('load', function(e) {
-                if (currentToken !== overallLoadToken || !isOverallActive) {
-                    map.removeLayer(newOverallLayer);
-                    return;
+            var inputPw = prompt("비밀번호를 입력하세요.\n(힌트: mail ID)");
+            if (inputPw === null) {
+                return;
+            }
+            inputPw = inputPw.trim();
+            if (!inputPw) {
+                alert("비밀번호를 입력해 주세요.");
+                return;
+            }
+
+            try {
+                var res = await fetch(withCacheBust('overall.kmz.enc'));
+                if (!res.ok) {
+                    throw new Error('암호화 파일(overall.kmz.enc)을 찾을 수 없습니다.');
                 }
-                styleKmzMarkers(e.layer);
-            });
-            newOverallLayer.load(withCacheBust('overall.kmz'));
+                var encBuffer = await res.arrayBuffer();
+                var plainBuffer = await decryptEncBuffer(encBuffer, inputPw);
+
+                if (currentToken !== overallLoadToken) return;
+
+                decryptedOverallBuffer = plainBuffer;
+                isOverallActive = true;
+                if (btnElement) btnElement.classList.add('active');
+                mountDecryptedOverallLayer(plainBuffer, currentToken);
+            } catch (err) {
+                console.error(err);
+                alert("비밀번호가 일치하지 않거나 암호화 파일을 불러올 수 없습니다.");
+            }
         }
 
         // 이동경로 토글
@@ -1265,7 +1330,6 @@
             var speedWidgetEl = document.getElementById('speed-widget');
             speedValEl.innerText = currentSpeedKmh;
 
-            // 속도별 색상 표시: 35km/h 초과 시 적색, 20km/h 초과 시 황색, 그 외 기본색
             speedWidgetEl.classList.remove('caution', 'overspeed');
             if (currentSpeedKmh > 35) {
                 speedWidgetEl.classList.add('overspeed');
@@ -1273,8 +1337,6 @@
                 speedWidgetEl.classList.add('caution');
             }
 
-            // 시속 5km/h 이상이면서 실제 3m 이상 연속 2회 이상 이동했을 때만 GPS 헤딩으로 갱신
-            // 정지 시에는 이 조건이 거짓이 되므로 마지막 주행 방향(currentHeading)이 그대로 유지됨
             if (prevLatLng) {
                 var movedDist = map.distance(prevLatLng, e.latlng);
                 if (currentSpeedKmh >= 5 && movedDist >= 3) {
@@ -1340,7 +1402,6 @@
         startCompassListener();
 
         window.onload = function() {
-            // 첫 화면 진입 시 '내 위치' 내비게이션 모드로 시작
             activateNavigationMode(true);
         };
     </script>
