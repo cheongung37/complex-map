@@ -156,7 +156,7 @@
             -webkit-backface-visibility: hidden;
         }
         .leaflet-fade-anim .leaflet-tile {
-            transition: opacity 0.2s linear;
+            transition: opacity 0.22s linear;
         }
 
         /* 지도 회전 시 툴팁 글자가 거꾸로 뒤집히지 않도록 역회전 보정 */
@@ -428,15 +428,16 @@
             scrollWheelZoom: false,
             doubleClickZoom: true,
             boxZoom: false,
-            zoomAnimation: true,
+            zoomAnimation: false, // 커스텀 GPU 연속 스케일과 Leaflet 내부 애니메이션 이중 충돌 방지
             fadeAnimation: true,
             zoomSnap: 0.05,
             zoomDelta: 0.5
         }).setView([34.839686, 127.679494], 18);
 
+        // 주변 및 이전 줌 레벨 타일을 메모리에 넓게 보존해 줌 확정 시 깜빡임 제거
         L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
             maxZoom: 20,
-            keepBuffer: 6,
+            keepBuffer: 8,
             updateWhenZooming: false,
             updateWhenIdle: true
         }).addTo(map);
@@ -457,47 +458,28 @@
         var currentHeading = 0;
         var currentMapRotation = 0;
         var currentMapTilt = 0;
-        var previewZoomScale = 1; // 제스처 진행 중 GPU 연속 스케일 배율 (깜빡임 원천 제거)
+        var previewZoomScale = 1; // 모든 연속 줌 제스처(모바일/노트북 터치패드/마우스)의 GPU 실시간 스케일 배율
         var currentSpeedKmh = 0;
         var compassListenerAdded = false;
+        var wheelCommitTimer = null;
 
-        // 부드러운 연속 줌(Smooth Zoom) 보간 엔진 (마우스 휠 및 +/- 버튼용)
-        var targetZoomLevel = 18;
-        var isSmoothZoomRunning = false;
-
-        function startSmoothZoomLoop() {
-            if (isSmoothZoomRunning) return;
-            isSmoothZoomRunning = true;
-
-            function step() {
-                var currentZ = map.getZoom();
-                var diff = targetZoomLevel - currentZ;
-
-                if (Math.abs(diff) < 0.01) {
-                    map.setZoom(targetZoomLevel, { animate: false });
-                    isSmoothZoomRunning = false;
-                    return;
-                }
-
-                var nextZ = currentZ + diff * 0.28;
-                map.setZoom(nextZ, { animate: false });
-                requestAnimationFrame(step);
-            }
-            requestAnimationFrame(step);
+        function clampGestureScale(proposedScale) {
+            var currentZ = map.getZoom();
+            var minScale = Math.pow(2, map.getMinZoom() - currentZ);
+            var maxScale = Math.pow(2, map.getMaxZoom() - currentZ);
+            return Math.max(minScale, Math.min(maxScale, proposedScale));
         }
 
-        function setSmoothTargetZoom(newZoom) {
-            var minZ = map.getMinZoom();
-            var maxZ = map.getMaxZoom();
-            targetZoomLevel = Math.max(minZ, Math.min(maxZ, newZoom));
-            startSmoothZoomLoop();
-        }
-
+        // +/- 버튼 클릭 시에도 GPU 스케일로 부드럽게 확대/축소 후 확정
         function smoothZoomStep(delta) {
-            if (!isSmoothZoomRunning) {
-                targetZoomLevel = map.getZoom();
-            }
-            setSmoothTargetZoom(targetZoomLevel + delta);
+            if (wheelCommitTimer) clearTimeout(wheelCommitTimer);
+            var factor = Math.pow(2, delta * 0.65);
+            var nextScale = clampGestureScale(previewZoomScale * factor);
+            applyMapTransform(currentMapRotation, currentMapTilt, false, nextScale);
+
+            wheelCommitTimer = setTimeout(function() {
+                commitGestureZoom();
+            }, 220);
         }
 
         // 두 좌표 간 방위각 계산 (도 단위)
@@ -556,7 +538,7 @@
             });
         }
 
-        // 핀치 줌 / 마우스 우클릭 줌 제스처 종료 시 누적된 스케일을 Leaflet 최종 줌 레벨로 1회 매끄럽게 확정
+        // 제스처 종료 시 누적된 CSS 스케일을 Leaflet 최종 줌 레벨로 1회 매끄럽게 확정 (이중 프레임 동기화로 깜빡임 제거)
         function commitGestureZoom() {
             if (Math.abs(previewZoomScale - 1) > 0.001) {
                 var zoomDelta = Math.log2(previewZoomScale);
@@ -564,16 +546,19 @@
                 var maxZ = map.getMaxZoom();
                 var finalZoom = Math.max(minZ, Math.min(maxZ, map.getZoom() + zoomDelta));
 
-                previewZoomScale = 1;
-                targetZoomLevel = finalZoom;
+                var rotator = document.getElementById('map-rotator');
+                if (rotator) rotator.classList.add('gesture-rotating');
 
-                // 트랜지션 없이 스케일 1 복원과 Leaflet 줌 설정을 동일 프레임에 실행해 깜빡임 제거
-                applyMapTransform(currentMapRotation, currentMapTilt, true, 1);
+                // 1) 먼저 Leaflet 내부 줌을 갱신하고
                 map.setZoom(finalZoom, { animate: false });
 
+                // 2) 다음 페인트 프레임에 정확히 맞춰 CSS scale(1)로 복원해 1프레임 튐/깜빡임 차단
                 requestAnimationFrame(function() {
-                    var rotator = document.getElementById('map-rotator');
-                    if (rotator) rotator.classList.remove('gesture-rotating');
+                    previewZoomScale = 1;
+                    applyMapTransform(currentMapRotation, currentMapTilt, true, 1);
+                    requestAnimationFrame(function() {
+                        if (rotator) rotator.classList.remove('gesture-rotating');
+                    });
                 });
             } else {
                 previewZoomScale = 1;
@@ -598,9 +583,9 @@
         }
 
         // =========================================================================
-        // 모바일(터치) + PC(마우스 - 구글 어스 스타일) 통합 지도 조작 핸들러
-        // - 두 손가락 핀치 줌 및 마우스 우클릭 드래그 줌은 GPU 스케일로 60fps 연속 처리 후
-        //   손을 뗄 때 1회만 Leaflet에 반영하여 불연속 깜빡임을 원천 제거
+        // 모바일(터치) + 노트북/PC(마우스 & 터치패드 핀치) 통합 지도 조작 핸들러
+        // - 모바일/노트북 터치패드 핀치, 마우스 휠, 마우스 우클릭 드래그 모두 동일한
+        //   GPU 연속 스케일(previewZoomScale) 방식을 사용하여 깜빡임 없이 부드럽게 작동
         // =========================================================================
         (function setupUniversalMapControls() {
             var viewport = document.getElementById('map-viewport');
@@ -639,15 +624,12 @@
                 map.panBy([-dxMap, -dyMap], { animate: false });
             }
 
-            function clampGestureScale(proposedScale) {
-                var currentZ = map.getZoom();
-                var minScale = Math.pow(2, map.getMinZoom() - currentZ);
-                var maxScale = Math.pow(2, map.getMaxZoom() - currentZ);
-                return Math.max(minScale, Math.min(maxScale, proposedScale));
-            }
-
-            // 1. 모바일 터치 이벤트
+            // 1. 모바일 및 터치스크린 노트북 터치 이벤트
             viewport.addEventListener('touchstart', function(e) {
+                if (wheelCommitTimer) {
+                    clearTimeout(wheelCommitTimer);
+                    wheelCommitTimer = null;
+                }
                 if (e.touches.length === 1) {
                     enterFreeExploreMode();
                     gestureMode = 'one';
@@ -688,7 +670,6 @@
                     var dx2 = currentCenterX - lastCenterX;
                     var dy2 = currentCenterY - lastCenterY;
 
-                    // 회전 각도 변화
                     var deltaAngle = currentAngle - lastTouchAngle;
                     if (deltaAngle > 180) deltaAngle -= 360;
                     if (deltaAngle < -180) deltaAngle += 360;
@@ -698,11 +679,9 @@
                         nextRotation = currentMapRotation + deltaAngle;
                     }
 
-                    // 핀치 배율 변화 (GPU 연속 스케일 적용 -> 깜빡임 제로)
                     var scaleRatio = (lastTouchDist > 10 && currentDist > 10) ? (currentDist / lastTouchDist) : 1;
                     var nextScale = clampGestureScale(previewZoomScale * scaleRatio);
 
-                    // 3D 기울기(Tilt) 판별 (민감도 0.10)
                     var isPinchingStrongly = Math.abs(scaleRatio - 1) > 0.035;
                     var nextTilt = currentMapTilt;
 
@@ -739,10 +718,15 @@
                 }
             }, { passive: true });
 
-            // 2. PC 마우스 이벤트 (구글 어스 방식 + 무깜빡임 연속 줌)
+            // 2. 노트북/PC 마우스 이벤트 (좌클릭 이동 + 휠클릭 3D기울기/회전 + 우클릭 연속 줌)
             viewport.addEventListener('mousedown', function(e) {
                 if (e.target.closest('.floating-zoom') || e.target.closest('#nav-status-pill')) {
                     return;
+                }
+
+                if (wheelCommitTimer) {
+                    clearTimeout(wheelCommitTimer);
+                    wheelCommitTimer = null;
                 }
 
                 if (e.button === 1) {
@@ -780,9 +764,9 @@
                     var nextTilt = Math.max(0, Math.min(58, currentMapTilt - dy * 0.22));
                     applyMapTransform(nextRot, nextTilt, true, previewZoomScale);
                 } else if (mouseMode === 'rightZoom') {
-                    // 마우스 오른쪽 버튼 드래그: GPU 연속 스케일로 부드럽게 확대/축소
-                    if (Math.abs(dy) > 0.1) {
-                        var zoomFactor = Math.pow(2, dy * 0.012);
+                    // 마우스 우클릭 드래그: 모바일 핀치 줌과 완전히 동일한 GPU 연속 스케일 적용
+                    if (Math.abs(dy) > 0.05) {
+                        var zoomFactor = Math.pow(2, dy * 0.01);
                         var nextScale = clampGestureScale(previewZoomScale * zoomFactor);
                         applyMapTransform(currentMapRotation, currentMapTilt, true, nextScale);
                     }
@@ -808,15 +792,31 @@
                 e.preventDefault();
             });
 
-            // 가운데 휠 스크롤: 프레임 보간을 통한 부드러운 줌 인/아웃
+            // 3. 노트북 터치패드 두 손가락 핀치(e.ctrlKey === true) + 마우스 휠 스크롤 통합 처리
+            // 제스처 진행 중에는 GPU 스케일(previewZoomScale)로 즉시 확대/축소하고,
+            // 손가락/휠이 멈춘 뒤 140ms 후에 Leaflet 줌을 1회만 확정하여 깜빡임 원천 제거
             viewport.addEventListener('wheel', function(e) {
                 e.preventDefault();
                 enterFreeExploreMode();
-                if (!isSmoothZoomRunning) {
-                    targetZoomLevel = map.getZoom();
+
+                var zoomFactor;
+                if (e.ctrlKey) {
+                    // 노트북 터치패드 두 손가락 핀치 제스처 (연속적인 미세 deltaY 값)
+                    zoomFactor = Math.pow(2, -e.deltaY * 0.012);
+                } else {
+                    // 일반 마우스 휠 스크롤 (단계별 deltaY 값)
+                    var normalizedDelta = Math.max(-120, Math.min(120, e.deltaY));
+                    zoomFactor = Math.pow(2, -normalizedDelta * 0.0045);
                 }
-                var wheelStep = e.deltaY < 0 ? 0.65 : -0.65;
-                setSmoothTargetZoom(targetZoomLevel + wheelStep);
+
+                var nextScale = clampGestureScale(previewZoomScale * zoomFactor);
+                applyMapTransform(currentMapRotation, currentMapTilt, true, nextScale);
+
+                if (wheelCommitTimer) clearTimeout(wheelCommitTimer);
+                wheelCommitTimer = setTimeout(function() {
+                    wheelCommitTimer = null;
+                    commitGestureZoom();
+                }, 140);
             }, { passive: false });
         })();
 
@@ -871,7 +871,6 @@
             if (userLatLng) {
                 document.getElementById('nav-status-text').innerText = '내비 추적 중 (누르면 전체보기)';
                 var targetZoom = map.getZoom() < 17 ? 18 : map.getZoom();
-                targetZoomLevel = targetZoom;
                 updateNavigationCamera(targetZoom, true);
             } else {
                 document.getElementById('nav-status-text').innerText = 'GPS 위치 수신 중...';
@@ -1187,7 +1186,6 @@
                 document.getElementById('nav-status-text').innerText = '내비 추적 중 (누르면 전체보기)';
                 if (!hasInitialGpsSnap) {
                     hasInitialGpsSnap = true;
-                    targetZoomLevel = 18;
                     updateNavigationCamera(18, true);
                 } else {
                     updateNavigationCamera(null, false);
