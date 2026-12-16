@@ -125,7 +125,7 @@
             top: 50%;
             left: 50%;
             transform: translate(-50%, -50%) rotateX(0deg) rotateZ(0deg);
-            transform-origin: 50% 55%;
+            transform-origin: 50% 50%;
             transform-style: preserve-3d;
             transition: transform 0.2s ease-out;
         }
@@ -505,18 +505,12 @@
             applyMapTransform(0, 0, false);
         }
 
-        // =========================================================================
-        // 구글 어스식 멀티터치 제스처:
-        // - 한 손가락: 회전·기울기가 보정된 부드러운 이동(드래그)
-        // - 두 손가락 벌리기/오므리기: 확대/축소(핀치 줌)
-        // - 두 손가락 비틀기: 평면 회전(트위스트)
-        // - 두 손가락 모아 위/아래로 밀고 당기기: 3D 입체 기울기 (민감도: 0.10)
-        // =========================================================================
+        // 멀티터치 제스처 (이동 / 핀치 줌 / 트위스트 회전 / 3D 기울기)
         (function setupUniversalTouchGestures() {
             var viewport = document.getElementById('map-viewport');
             if (!viewport) return;
 
-            var gestureMode = 'none'; // 'none' | 'one' | 'two'
+            var gestureMode = 'none';
             var lastSingleX = 0;
             var lastSingleY = 0;
             var lastTouchAngle = 0;
@@ -534,7 +528,6 @@
                 return Math.sqrt(dx * dx + dy * dy);
             }
 
-            // 화면 이동량을 현재 지도 회전각 및 3D 기울기 비율에 맞게 지도 픽셀 이동량으로 정확히 변환
             function panMapByScreenDelta(dxScreen, dyScreen) {
                 var tiltRad = (currentMapTilt * Math.PI) / 180;
                 var tiltScaleY = Math.max(0.45, Math.cos(tiltRad));
@@ -587,7 +580,6 @@
                     var dx2 = currentCenterX - lastCenterX;
                     var dy2 = currentCenterY - lastCenterY;
 
-                    // 1. 두 손가락 회전 (트위스트 각도 변화량)
                     var deltaAngle = currentAngle - lastTouchAngle;
                     if (deltaAngle > 180) deltaAngle -= 360;
                     if (deltaAngle < -180) deltaAngle += 360;
@@ -597,11 +589,9 @@
                         nextRotation = currentMapRotation + deltaAngle;
                     }
 
-                    // 2. 두 손가락 확대/축소 비율 계산
                     var scaleRatio = (lastTouchDist > 10 && currentDist > 10) ? (currentDist / lastTouchDist) : 1;
                     var zoomDelta = Math.log2(scaleRatio);
 
-                    // 3. 두 손가락 3D 기울기(Tilt) 판별 (민감도 0.10 적용)
                     var isPinchingStrongly = Math.abs(scaleRatio - 1) > 0.035;
                     var nextTilt = currentMapTilt;
 
@@ -654,15 +644,20 @@
             }
         }
 
-        // 내 위치를 화면의 '아래쪽 중앙'에 배치하는 중심 좌표 계산
-        function focusUserAtBottomCenter(latlng, zoomLevel) {
+        // 내 위치를 화면의 '아래쪽 중앙(하단에서 약 18% 지점)'에 배치하는 중심 좌표 계산
+        function focusUserAtBottomCenter(latlng, zoomLevel, immediateMove) {
             var z = zoomLevel || map.getZoom();
             var viewport = document.getElementById('map-viewport');
             var viewHeight = viewport ? viewport.clientHeight : window.innerHeight;
 
-            var forwardOffsetPx = viewHeight * 0.28;
-            var headingRad = (currentHeading * Math.PI) / 180;
+            // 화면 정중앙(50%)에서 아래쪽 약 18~20% 위치로 내리려면
+            // 화면 높이의 약 32% 만큼 진행 방향 앞쪽을 지도 중심으로 잡음
+            // (3D 기울기 적용 시 원근 압축 비율을 반영해 하단 이탈 방지)
+            var tiltRad = (currentMapTilt * Math.PI) / 180;
+            var tiltFactor = Math.max(0.75, Math.cos(tiltRad * 0.6));
+            var forwardOffsetPx = viewHeight * 0.32 * tiltFactor;
 
+            var headingRad = (currentHeading * Math.PI) / 180;
             var userPoint = map.project(latlng, z);
             var targetPoint = L.point(
                 userPoint.x + Math.sin(headingRad) * forwardOffsetPx,
@@ -670,17 +665,21 @@
             );
             var targetLatLng = map.unproject(targetPoint, z);
 
-            map.setView(targetLatLng, z, { animate: true, duration: 0.25 });
+            if (immediateMove) {
+                map.setView(targetLatLng, z, { animate: false });
+            } else {
+                map.setView(targetLatLng, z, { animate: true, duration: 0.25 });
+            }
         }
 
         // 내비게이션 화면 갱신 (회전 + 현재 3D 기울기 유지 + 하단 중앙 고정)
-        function updateNavigationCamera(zoomLevel) {
+        function updateNavigationCamera(zoomLevel, immediateMove) {
             if (!isNavMode || !userLatLng) return;
-            applyMapTransform(-currentHeading, currentMapTilt, false);
-            focusUserAtBottomCenter(userLatLng, zoomLevel);
+            applyMapTransform(-currentHeading, currentMapTilt, !!immediateMove);
+            focusUserAtBottomCenter(userLatLng, zoomLevel, !!immediateMove);
         }
 
-        // [내 위치] 버튼 클릭 시 내비게이션 모드 활성화
+        // [내 위치] 버튼 클릭 시 내비게이션 모드 활성화 (내 위치를 즉시 화면 아래쪽 중앙으로 배치)
         function activateNavigationMode() {
             requestCompassPermission();
             isNavMode = true;
@@ -691,7 +690,7 @@
 
             if (userLatLng) {
                 var targetZoom = map.getZoom() < 17 ? 18 : map.getZoom();
-                updateNavigationCamera(targetZoom);
+                updateNavigationCamera(targetZoom, true);
             } else {
                 alert("GPS 위치 정보를 수신 중입니다. 잠시만 기다려 주세요.");
             }
@@ -729,6 +728,10 @@
                 var baseTransform = el.style.transform.replace(/\s*rotate\([^)]*\)/g, '');
                 el.style.transform = baseTransform + ' rotate(' + counterAngle + 'deg)';
             });
+            // 내비게이션 추적 상태에서 +/- 버튼으로 줌 조절 시 내 위치가 계속 하단 중앙에 유지되도록 보정
+            if (isNavMode && userLatLng) {
+                focusUserAtBottomCenter(userLatLng, map.getZoom(), true);
+            }
         });
 
         // 스마트폰 나침반 센서 연결 (iOS 및 Android 대응)
@@ -751,7 +754,7 @@
                     currentHeading = (compassHeading + 360) % 360;
                     updatePuckArrow(currentHeading);
                     if (isNavMode) {
-                        updateNavigationCamera();
+                        updateNavigationCamera(null, false);
                     }
                 }
             };
@@ -782,7 +785,7 @@
             map.invalidateSize();
             if (isNavMode && userLatLng) {
                 setTimeout(function() {
-                    updateNavigationCamera();
+                    updateNavigationCamera(null, true);
                 }, 150);
             }
         });
@@ -999,7 +1002,7 @@
             }
 
             if (isNavMode) {
-                updateNavigationCamera();
+                updateNavigationCamera(null, false);
             }
         });
 
